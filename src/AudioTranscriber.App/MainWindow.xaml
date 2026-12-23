@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="AudioTranscriber.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="音声文字起こし (Windows AI)">
+
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid Padding="24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ヘッダー -->
+        <Grid Grid.Row="0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Spacing="4">
+                <TextBlock
+                    Text="音声文字起こし"
+                    Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock
+                    Text="Windows AI API によるオンデバイス音声テキスト変換（クラウド送信なし）"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal"
+                Spacing="8"
+                VerticalAlignment="Center">
+                <Border
+                    x:Name="ModelStatusBadge"
+                    Padding="10,6"
+                    CornerRadius="6"
+                    BorderThickness="1"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <TextBlock
+                        x:Name="ModelStatusText"
+                        Text="モデル状態を確認中..."
+                        FontSize="12" />
+                </Border>
+                <Button
+                    x:Name="RefreshModelButton"
+                    Content="再確認"
+                    Click="OnRefreshModelClicked"
+                    ToolTipService.ToolTip="音声認識モデルの準備状態をもう一度確認します" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ドラッグ＆ドロップ領域 -->
+        <Border
+            x:Name="DropZoneBorder"
+            Grid.Row="1"
+            AllowDrop="True"
+            DragOver="OnDropZoneDragOver"
+            DragLeave="OnDropZoneDragLeave"
+            Drop="OnDropZoneDrop"
+            CornerRadius="12"
+            BorderThickness="2"
+            Padding="24"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+            <StackPanel
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="10">
+                <FontIcon
+                    Glyph="&#xE720;"
+                    FontSize="32"
+                    HorizontalAlignment="Center"
+                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                <TextBlock
+                    x:Name="DropZoneHeadline"
+                    Text="音声ファイルをここにドラッグ＆ドロップ"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    HorizontalAlignment="Center" />
+                <TextBlock
+                    Text="対応形式: WAV（直接認識） / MP3・M4A・FLAC・WMA・AAC・OGG・MP4・MOV・WEBM（自動一時 WAV 変換）"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextWrapping="Wrap"
+                    TextAlignment="Center"
+                    HorizontalAlignment="Center" />
+                <Button
+                    x:Name="PickFileButton"
+                    Content="ファイルを選択..."
+                    HorizontalAlignment="Center"
+                    Margin="0,4,0,0"
+                    Click="OnPickFileClicked" />
+            </StackPanel>
+        </Border>
+
+        <!-- 通知・進捗バー -->
+        <StackPanel Grid.Row="2" Spacing="8">
+            <InfoBar
+                x:Name="StatusInfoBar"
+                IsOpen="False"
+                IsClosable="True" />
+
+            <Grid x:Name="ProgressPanel" Visibility="Collapsed" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock
+                        x:Name="ProgressMessageText"
+                        Text="処理中..."
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                    <ProgressBar
+                        x:Name="OperationProgressBar"
+                        Minimum="0"
+                        Maximum="100"
+                        IsIndeterminate="True" />
+                </StackPanel>
+                <Button
+                    x:Name="CancelButton"
+                    Grid.Column="1"
+                    Content="キャンセル"
+                    VerticalAlignment="Center"
+                    Click="OnCancelClicked" />
+            </Grid>
+        </StackPanel>
+
+        <!-- 文字起こし結果 -->
+        <Grid Grid.Row="3" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        Text="文字起こし結果"
+                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock
+                        x:Name="ResultMetaText"
+                        Text="まだ文字起こし結果はありません。"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button
+                        x:Name="CopyButton"
+                        Content="コピー"
+                        IsEnabled="False"
+                        Click="OnCopyClicked" />
+                    <Button
+                        x:Name="ClearButton"
+                        Content="クリア"
+                        IsEnabled="False"
+                        Click="OnClearClicked" />
+                </StackPanel>
+            </Grid>
+
+            <TextBox
+                x:Name="ResultTextBox"
+                Grid.Row="1"
+                IsReadOnly="True"
+                AcceptsReturn="True"
+                TextWrapping="Wrap"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                PlaceholderText="音声ファイルをドロップまたは選択すると、文字起こし結果がここに表示されます。"
+                FontSize="14" />
+        </Grid>
+    </Grid>
+</Window>

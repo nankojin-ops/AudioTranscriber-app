@@ -1,0 +1,28 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: リポジトリのチェックアウト
+        uses: actions/checkout@v4
+
+      - name: .NET 8 SDK セットアップ
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: コア単体テストの実行
+        run: dotnet test src/AudioTranscriber.Core.Tests/AudioTranscriber.Core.Tests.csproj --configuration Release --verbosity normal
+
+      - name: WinUI 3 アプリのビルド (x64)
+        run: dotnet build src/AudioTranscriber.App/AudioTranscriber.App.csproj --configuration Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false -p:AppxPackageSigningEnabled=false
+
+      - name: WinUI 3 アプリのビルド (ARM64)
+        run: dotnet build src/AudioTranscriber.App/AudioTranscriber.App.csproj --configuration Release -p:Platform=ARM64 -p:GenerateAppxPackageOnBuild=false -p:AppxPackageSigningEnabled=false
