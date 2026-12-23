@@ -1,0 +1,8 @@
+# テスト・Lint 用軽量依存パッケージ（faster-whisper 非含有）
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.30.0,<1.0.0
+python-multipart>=0.0.13,<1.0.0
+httpx>=0.27.0,<1.0.0
+pytest>=8.0.0,<10.0.0
+ruff>=0.8.0,<1.0.0
+PyYAML>=6.0,<7.0

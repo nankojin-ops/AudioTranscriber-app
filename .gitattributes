@@ -1,0 +1,27 @@
+# 改行コードの一貫性を保証する設定
+* text=auto eol=lf
+
+# Windows バッチファイルは UTF-8（BOM なし）・CRLF を維持
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# シェルスクリプト・Python・Web 資産・設定ファイルは LF を維持
+*.sh text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+
+# バイナリ資産
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.wav binary
+*.mp3 binary
