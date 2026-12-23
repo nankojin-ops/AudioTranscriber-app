@@ -16,6 +16,7 @@ build/
 htmlcov/
 
 # モデルキャッシュ・一時音声ファイル
+.cache/
 models/
 tmp/
 *.tmp
