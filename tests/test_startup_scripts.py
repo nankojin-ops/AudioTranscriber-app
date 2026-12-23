@@ -277,7 +277,7 @@ def test_start_sh_encoding_lf_and_bash_syntax() -> None:
     for keyword in ("set -euo pipefail", "import sys, venv, ensurepip", "hashlib.sha256", "exec "):
         assert keyword in text
 
-    if shutil.which("bash"):
+    if os.name != "nt" and shutil.which("bash"):
         proc = subprocess.run(
             ["bash", "-n", "start.sh"],
             cwd=REPO_ROOT,

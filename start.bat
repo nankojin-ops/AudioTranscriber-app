@@ -8,6 +8,7 @@ set "PYTHONIOENCODING=utf-8"
 echo [INFO] Starting AudioTranscriber...
 
 set "SCRIPT_DIR=%~dp0"
+ver >nul
 pushd "%SCRIPT_DIR%" >nul 2>&1
 if errorlevel 1 goto ERR_CHDIR
 
@@ -45,6 +46,7 @@ echo [WARN] Recommended Python version is 3.10 - 3.12.
 echo [WARN] Continuing with this Python. If installation fails, install Python 3.12 (e.g. "py install 3.12") and retry.
 
 :CHECK_VENV
+ver >nul
 if not exist "%VENV_DIR%" goto CREATE_VENV
 if not exist "%VENV_PY%" goto RECREATE_VENV
 if not exist "%HASH_FILE%" goto RECREATE_VENV
@@ -57,7 +59,7 @@ goto CHECK_REQ
 :RECREATE_VENV
 echo [WARN] Existing virtual environment (.venv) is incomplete or broken. Recreating...
 rmdir /s /q "%VENV_DIR%"
-if errorlevel 1 goto ERR_VENV
+if exist "%VENV_DIR%" goto ERR_VENV
 
 :CREATE_VENV
 echo [INFO] Creating virtual environment (.venv)...
