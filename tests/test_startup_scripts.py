@@ -610,3 +610,10 @@ def test_ci_workflow_and_dev_requirements() -> None:
         if line.strip() and not line.strip().startswith("#")
     ]
     assert not any(line.startswith("faster-whisper") for line in dev_lines)
+
+    prod_lines = [
+        line.strip().lower()
+        for line in (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert "av>=11.0.0,<19.0.0" in prod_lines

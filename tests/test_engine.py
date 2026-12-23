@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +11,12 @@ from typing import Any
 
 import pytest
 
-from app.engine import FasterWhisperEngine, is_cuda_runtime_error, resolve_runtime
+from app.engine import (
+    FasterWhisperEngine,
+    ensure_pyav_compat,
+    is_cuda_runtime_error,
+    resolve_runtime,
+)
 from app.models import (
     AudioDecodeError,
     JobStage,
@@ -292,3 +298,36 @@ def test_engine_cache_reuse_release_order_and_failure_recovery(
     # 次の B 試行が成功する
     res = engine.transcribe(audio, opts_base, threading.Event(), _RecordingProgress())
     assert res.segments[0].text == "base"
+
+
+def test_ensure_pyav_compat_handles_pyav19_metadata_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """PyAV 19+ の metadata_errors 非対応 TypeError のみを吸収し冪等に動作することを確認する。"""
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    def fake_open(*args: Any, **kwargs: Any) -> str:
+        calls.append((args, dict(kwargs)))
+        if "metadata_errors" in kwargs:
+            raise TypeError("open() got an unexpected keyword argument 'metadata_errors'")
+        if "bad_kwarg" in kwargs:
+            raise TypeError("open() got an unexpected keyword argument 'bad_kwarg'")
+        return f"opened:{args[0]}"
+
+    fake_av = SimpleNamespace(open=fake_open)
+    monkeypatch.setitem(sys.modules, "av", fake_av)
+
+    ensure_pyav_compat()
+    wrapped_once = fake_av.open
+    ensure_pyav_compat()
+    assert fake_av.open is wrapped_once
+
+    result = fake_av.open("sample.mp3", mode="r", metadata_errors="ignore")
+    assert result == "opened:sample.mp3"
+    assert calls == [
+        (("sample.mp3",), {"mode": "r", "metadata_errors": "ignore"}),
+        (("sample.mp3",), {"mode": "r"}),
+    ]
+
+    with pytest.raises(TypeError, match="bad_kwarg"):
+        fake_av.open("sample.mp3", bad_kwarg=1)

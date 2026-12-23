@@ -199,12 +199,36 @@ def _cpu_fallback_runtime(options: TranscriptionOptions) -> ResolvedRuntime:
     )
 
 
+def ensure_pyav_compat() -> None:
+    """PyAV 19+ で削除された metadata_errors 引数を吸収し faster-whisper と互換にする。"""
+    try:
+        import av  # type: ignore[import-not-found]
+    except Exception:
+        return
+    orig_open = getattr(av, "open", None)
+    if orig_open is None or getattr(orig_open, "_at_metadata_errors_compat", False):
+        return
+
+    def _compat_open(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return orig_open(*args, **kwargs)
+        except TypeError as exc:
+            if "metadata_errors" in kwargs and "metadata_errors" in str(exc):
+                filtered = {k: v for k, v in kwargs.items() if k != "metadata_errors"}
+                return orig_open(*args, **filtered)
+            raise
+
+    _compat_open._at_metadata_errors_compat = True  # type: ignore[attr-defined]
+    av.open = _compat_open
+
+
 def _default_model_factory(model_size: str, *, device: str, compute_type: str) -> Any:
     """faster-whisper を遅延インポートして WhisperModel を生成する。"""
     try:
         from faster_whisper import WhisperModel  # type: ignore[import-not-found]
     except ImportError as exc:
         raise EngineDependencyError() from exc
+    ensure_pyav_compat()
     return WhisperModel(model_size, device=device, compute_type=compute_type)
 
 
