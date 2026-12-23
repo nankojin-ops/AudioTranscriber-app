@@ -1,3 +1,6 @@
+// Microsoft.Windows.AI.Speech は現在 Experimental API のため、評価・検証目的での利用に伴う CS8305 警告を明示的に抑制
+#pragma warning disable CS8305
+
 using AudioTranscriber.Core.Models;
 using AudioTranscriber.Core.Services;
 using Microsoft.Windows.AI;
@@ -42,7 +45,8 @@ public sealed class WindowsAiSpeechClient : ISpeechModelClient
         var op = factory.EnsureReadyAsync();
         op.Progress = (_, rawProgress) =>
         {
-            var percent = rawProgress <= 1.0 ? rawProgress * 100.0 : rawProgress;
+            var value = rawProgress.Progress;
+            var percent = value <= 1.0 ? value * 100.0 : value;
             progress?.Report(Math.Clamp(percent, 0.0, 100.0));
         };
 
