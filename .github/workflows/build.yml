@@ -45,3 +45,27 @@ jobs:
 
       - name: 自動テスト実行 (pytest)
         run: pytest -q
+
+  test-windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.14"]
+
+    steps:
+      - name: リポジトリのチェックアウト
+        uses: actions/checkout@v4
+
+      - name: Python セットアップ
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: 開発依存パッケージのインストール
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: start.bat 実機テスト (pytest)
+        run: pytest -v tests/test_startup_scripts.py
