@@ -84,27 +84,186 @@ def test_gitattributes_eol_rules() -> None:
 
 
 def test_start_bat_encoding_crlf_and_safety() -> None:
-    """TST-074/075: start.bat の UTF-8 BOM なし・CRLF・goto 構造を確認する。"""
+    """TST-074/075: start.bat の UTF-8 BOM なし・7-bit ASCII・CRLF・goto 構造を確認する。"""
     raw = (REPO_ROOT / "start.bat").read_bytes()
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert b"\r\n" in raw
     assert b"\n" not in raw.replace(b"\r\n", b"")
+    assert all(b < 128 for b in raw), (
+        "start.bat は cmd.exe のコードページ誤解釈を防ぐため 7-bit ASCII のみにすること"
+    )
 
     text = raw.decode("utf-8")
     lines = text.splitlines()
     assert lines[0] == "@echo off"
     assert lines[1] == "setlocal DisableDelayedExpansion"
-    assert lines[2] == "chcp 65001 >nul"
+    assert lines[2] == "chcp 65001 >nul 2>&1"
     for keyword in (
+        "PYTHONUTF8=1",
+        "call :TRY_PY",
         "py -3.12",
         "py -3.11",
         "py -3.10",
+        "py -3.14",
         "hashlib.sha256",
-        "pause",
+        "if not defined NO_PAUSE pause",
         "exit /b 1",
         "goto ",
     ):
         assert keyword in text
+
+
+def test_start_bat_windows_cmd_lifecycle_and_shim(tmp_path: Path) -> None:
+    """Windows cmd.exe 実機で .bat シム・特殊パス・venv 作成/スキップ/再作成/pip失敗を検証する。"""
+    if os.name != "nt":
+        pytest.skip("Windows cmd.exe 専用テスト")
+
+    system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    cmd_exe = os.path.join(system32, "cmd.exe")
+
+    work_dir = tmp_path / "テスト フォルダ (1)"
+    work_dir.mkdir()
+    shutil.copy2(REPO_ROOT / "start.bat", work_dir / "start.bat")
+    req_file = work_dir / "requirements.txt"
+    req_file.write_text("# test empty\n", encoding="utf-8")
+    (work_dir / "run.py").write_text('print("RUN_PY_OK")\n', encoding="utf-8")
+
+    fake_bin = tmp_path / "fake_bin"
+    fake_bin.mkdir()
+    shim_py = fake_bin / "shim.py"
+    shim_py.write_text(
+        "import subprocess, sys\n"
+        "args = sys.argv[1:]\n"
+        'expected = f"-{sys.version_info.major}.{sys.version_info.minor}"\n'
+        "if args and args[0] == expected:\n"
+        "    raise SystemExit(subprocess.call([sys.executable, *args[1:]]))\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    py_bat = fake_bin / "py.bat"
+    py_bat_content = f'@echo off\n"{sys.executable}" "{shim_py}" %*\nexit /b %ERRORLEVEL%\n'
+    py_bat.write_bytes(py_bat_content.replace("\n", "\r\n").encode("utf-8"))
+
+    env = dict(os.environ)
+    env["PATH"] = f"{fake_bin}{os.pathsep}{system32}"
+    env["NO_PAUSE"] = "1"
+    env["PIP_NO_INDEX"] = "1"
+
+    def run_start() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [cmd_exe, "/d", "/c", "start.bat"],
+            cwd=work_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+
+    venv_py = work_dir / ".venv" / "Scripts" / "python.exe"
+    hash_file = work_dir / ".venv" / ".deps_hash"
+
+    # 1 回目: 初回作成・依存インストール・起動
+    r1 = run_start()
+    assert r1.returncode == 0, f"stdout:\n{r1.stdout}\nstderr:\n{r1.stderr}"
+    assert "RUN_PY_OK" in r1.stdout
+    assert venv_py.exists()
+    assert hash_file.exists()
+    first_hash = hash_file.read_text(encoding="ascii").strip()
+    if sys.version_info >= (3, 13):
+        assert "[WARN] Recommended Python version is 3.10 - 3.12." in r1.stdout
+
+    # 2 回目: ハッシュ一致のため pip install をスキップ
+    r2 = run_start()
+    assert r2.returncode == 0, f"stdout:\n{r2.stdout}\nstderr:\n{r2.stderr}"
+    assert "RUN_PY_OK" in r2.stdout
+    assert "Installing dependencies" not in r2.stdout
+
+    # 3 回目: requirements.txt 更新で pip install 再実行・ハッシュ更新
+    req_file.write_text("# test empty\n# updated\n", encoding="utf-8")
+    r3 = run_start()
+    assert r3.returncode == 0, f"stdout:\n{r3.stdout}\nstderr:\n{r3.stderr}"
+    assert "Installing dependencies" in r3.stdout
+    assert "RUN_PY_OK" in r3.stdout
+    second_hash = hash_file.read_text(encoding="ascii").strip()
+    assert second_hash != first_hash
+
+    # 4 回目: .deps_hash 欠落（未完了 .venv）を自動再作成
+    hash_file.unlink()
+    r4 = run_start()
+    assert r4.returncode == 0, f"stdout:\n{r4.stdout}\nstderr:\n{r4.stderr}"
+    assert "Recreating..." in r4.stdout
+    assert "RUN_PY_OK" in r4.stdout
+    assert hash_file.exists()
+    assert hash_file.read_text(encoding="ascii").strip() == second_hash
+
+    # 5 回目: pip install 失敗時は非 0 終了・案内表示・.deps_hash 非更新
+    req_file.write_text("nonexistent-package-xyz-99999==0.0.1\n", encoding="utf-8")
+    r5 = run_start()
+    assert r5.returncode != 0, f"stdout:\n{r5.stdout}\nstderr:\n{r5.stderr}"
+    assert "Failed to install required Python packages" in r5.stdout
+    assert "py install 3.12" in r5.stdout
+    assert hash_file.read_text(encoding="ascii").strip() == second_hash
+
+
+def test_start_bat_windows_missing_requirements_error(tmp_path: Path) -> None:
+    """Windows cmd.exe 実機で requirements.txt 欠落時に .venv を作らず案内終了する。"""
+    if os.name != "nt":
+        pytest.skip("Windows cmd.exe 専用テスト")
+
+    system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    cmd_exe = os.path.join(system32, "cmd.exe")
+
+    shutil.copy2(REPO_ROOT / "start.bat", tmp_path / "start.bat")
+    env = dict(os.environ)
+    env["NO_PAUSE"] = "1"
+
+    proc = subprocess.run(
+        [cmd_exe, "/d", "/c", "start.bat"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    assert proc.returncode != 0
+    assert "requirements.txt was not found" in proc.stdout
+    assert "extract all files first" in proc.stdout
+    assert not (tmp_path / ".venv").exists()
+
+
+def test_start_bat_windows_no_python_error(tmp_path: Path) -> None:
+    """Windows cmd.exe 実機で Python 未検出時に案内を出して非 0 終了する。"""
+    if os.name != "nt":
+        pytest.skip("Windows cmd.exe 専用テスト")
+
+    system32 = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+    cmd_exe = os.path.join(system32, "cmd.exe")
+
+    shutil.copy2(REPO_ROOT / "start.bat", tmp_path / "start.bat")
+    (tmp_path / "requirements.txt").write_text("# test empty\n", encoding="utf-8")
+
+    # C:\Windows（py.exe 配置先）を除外し System32 のみにして Python 未検出を再現
+    env = dict(os.environ)
+    env["PATH"] = system32
+    env["NO_PAUSE"] = "1"
+
+    proc = subprocess.run(
+        [cmd_exe, "/d", "/c", "start.bat"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    assert proc.returncode != 0
+    assert "Python 3.10 or later was not found" in proc.stdout
+    assert "py install 3.12" in proc.stdout
 
 
 def test_start_sh_encoding_lf_and_bash_syntax() -> None:
@@ -118,7 +277,7 @@ def test_start_sh_encoding_lf_and_bash_syntax() -> None:
     for keyword in ("set -euo pipefail", "import sys, venv, ensurepip", "hashlib.sha256", "exec "):
         assert keyword in text
 
-    if shutil.which("bash"):
+    if os.name != "nt" and shutil.which("bash"):
         proc = subprocess.run(
             ["bash", "-n", "start.sh"],
             cwd=REPO_ROOT,
@@ -439,6 +598,11 @@ def test_ci_workflow_and_dev_requirements() -> None:
         "pytest",
     ):
         assert expected in step_runs
+
+    win_job = data["jobs"]["test-windows"]
+    assert win_job["runs-on"] == "windows-latest"
+    assert "3.12" in win_job["strategy"]["matrix"]["python-version"]
+    assert "3.14" in win_job["strategy"]["matrix"]["python-version"]
 
     dev_lines = [
         line.strip().lower()
