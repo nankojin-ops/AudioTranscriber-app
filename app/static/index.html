@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>音声文字起こし (faster-whisper)</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="app-header">
+      <h1>音声文字起こし</h1>
+      <p class="subtitle">faster-whisper でパソコンの中だけで安全に文字起こしします（音声データは外部へ送信されません）。</p>
+    </header>
+
+    <main>
+      <section id="error-banner" class="banner banner-error hidden" role="alert" aria-live="assertive"></section>
+      <section id="info-banner" class="banner banner-info hidden" role="status" aria-live="polite"></section>
+
+      <section class="card" aria-labelledby="upload-heading">
+        <h2 id="upload-heading">1. 音声ファイルを選ぶ</h2>
+        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="音声ファイルをドラッグ＆ドロップ、またはクリックして選択">
+          <p class="drop-title">ここに音声ファイルをドラッグ＆ドロップ</p>
+          <p class="drop-note">またはボタンからファイルを選択してください</p>
+          <button id="select-file-btn" type="button" class="btn btn-secondary">ファイルを選択...</button>
+          <input id="file-input" type="file" class="visually-hidden" accept=".wav,.mp3,.m4a,.flac,.ogg,.wma,.aac,.mp4,.mov,.webm">
+          <p id="selected-file-label" class="selected-file">未選択</p>
+        </div>
+        <p id="format-note" class="hint-text">対応形式: .wav / .mp3 / .m4a / .flac / .ogg / .wma / .aac / .mp4 / .mov / .webm</p>
+      </section>
+
+      <section class="card" aria-labelledby="options-heading">
+        <h2 id="options-heading">2. 文字起こし設定</h2>
+        <div class="options-grid">
+          <div class="field">
+            <label for="model-select">モデルサイズ</label>
+            <select id="model-select" name="model_size"></select>
+          </div>
+          <div class="field">
+            <label for="device-select">デバイス</label>
+            <select id="device-select" name="device"></select>
+          </div>
+          <div class="field">
+            <label for="compute-select">計算精度</label>
+            <select id="compute-select" name="compute_type"></select>
+          </div>
+          <div class="field">
+            <label for="language-select">言語</label>
+            <select id="language-select" name="language"></select>
+          </div>
+          <div class="field">
+            <label for="beam-input">beam_size（1〜10、既定 5）</label>
+            <input id="beam-input" name="beam_size" type="number" min="1" max="10" step="1" value="5">
+          </div>
+        </div>
+        <p class="hint-text">初回のみ、選んだモデルをインターネットから自動ダウンロードします（2 回目以降はオフラインでも動作します）。</p>
+        <div class="actions">
+          <button id="start-btn" type="button" class="btn btn-primary" disabled>文字起こし開始</button>
+          <button id="cancel-btn" type="button" class="btn btn-danger hidden">キャンセル</button>
+        </div>
+      </section>
+
+      <section id="status-card" class="card hidden" aria-live="polite">
+        <h2>処理状況</h2>
+        <div class="status-row">
+          <span id="status-badge" class="badge">待機中</span>
+          <span id="elapsed-label" class="meta-text">経過時間: 0.0 秒</span>
+        </div>
+        <p id="stage-message" class="stage-message"></p>
+        <p id="runtime-info" class="meta-text"></p>
+      </section>
+
+      <section id="result-card" class="card" aria-labelledby="result-heading">
+        <div class="result-header">
+          <h2 id="result-heading">3. 文字起こし結果</h2>
+          <div class="result-controls">
+            <label class="checkbox-label">
+              <input id="timestamp-toggle" type="checkbox" checked>
+              <span>タイムスタンプ表示</span>
+            </label>
+            <button id="copy-btn" type="button" class="btn btn-secondary" disabled>コピー</button>
+            <button id="download-txt-btn" type="button" class="btn btn-secondary" disabled>.txt 保存</button>
+            <button id="download-srt-btn" type="button" class="btn btn-secondary" disabled>.srt 保存</button>
+          </div>
+        </div>
+        <p id="detected-meta" class="meta-text"></p>
+        <div id="result-output" class="result-output" role="region" aria-label="文字起こしテキスト表示エリア">
+          <p class="empty-placeholder">文字起こし結果がここに表示されます。</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>ローカル専用（127.0.0.1） / faster-whisper (OpenAI Whisper MIT License)</p>
+    </footer>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -1,110 +1,111 @@
 # 音声文字起こし (AudioTranscriber)
 
-音声ファイルをウィンドウにドラッグ＆ドロップするだけで、**Windows AI API（`Microsoft.Windows.AI.Speech`）** を使用してオンデバイスで文字起こしを行う WinUI 3 デスクトップアプリです。
+音声ファイルをブラウザにドラッグ＆ドロップするだけで、**faster-whisper**（CTranslate2 ベースの高速 Whisper 推論エンジン）を使って自分のパソコンの中だけで安全に文字起こしできるローカル Web アプリです。
+
+Visual Studio や Node.js のビルドは不要です。Windows では `start.bat` をダブルクリックするだけで起動できます。
 
 ## 主な特徴
 
-- **ドラッグ＆ドロップで簡単文字起こし**：音声ファイルをドロップゾーンに落とすだけで文字起こしを開始できます（補助の「ファイルを選択...」ボタンも利用可能）。
-- **完全オンデバイス処理**：音声データをクラウドへ送信せず、デバイス上の Windows AI 音声認識モデルで文字起こしを行います。
-- **WAV 以外の音声形式にも対応**：
-  - 直接認識：`.wav`
-  - 自動一時 WAV 変換：`.mp3`, `.m4a`, `.flac`, `.wma`, `.aac`, `.ogg`, `.mp4`, `.mov`, `.webm`
-  - 変換に使用した一時ファイルは処理完了後・エラー発生後・キャンセル後のいずれでも自動的に削除されます。
-- **公式推奨 UX パターン準拠**：`GetReadyState()` による実行時サポート確認、モデル未導入時のダウンロード同意ダイアログ、進捗表示、キャンセル操作、結果のクリップボードコピーに対応しています。
+- **完全ローカル処理**：音声データをクラウド API へ送信しません。待ち受けアドレスも既定で `127.0.0.1`（自分の PC 専用）に制限されます。
+- **ドラッグ＆ドロップで簡単操作**：`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`, `.mp4`, `.mov`, `.webm` に対応しています。
+- **高速・柔軟な設定**：モデルサイズ（`tiny`〜`large-v3-turbo`）、デバイス（`auto` / `cpu` / `cuda`）、計算精度（`auto` / `int8` / `float16` / `float32`）、言語（自動検出 / 日本語 / 英語など）、`beam_size` を画面から選べます。
+- **使いやすい出力機能**：タイムスタンプ表示の ON/OFF 切替、ワンクリックコピー、`.txt` 保存、`.srt` 字幕ファイル保存に対応しています。
+- **安心のキャンセルと自動後片付け**：処理中のキャンセルに対応し、成功・失敗・キャンセルいずれの場合も一時アップロードファイルは自動削除されます。
 
 ---
 
-## はじめての方へ：起動と使い方
+## はじめての方へ：起動と使い方（Windows）
 
-パソコンへの準備から起動・文字起こしまで、順番に進めるだけで動かせます。
+### 準備 1：Python 3.10〜3.12 が入っているか確認する
 
-### 準備 0：お使いのパソコンが対応しているか確認
+1. スタートメニューから **「コマンド プロンプト」** または **「PowerShell」** を開きます。
+2. 次のコマンドを入力して Enter を押します。
 
-このアプリは **Windows 11（バージョン 24H2 以降）** 専用です（Mac や Windows 10 では動きません）。
+```powershell
+py --version
+```
 
-1. キーボードの **Windows キー + `R`** を押します。
-2. 出てきた小さな枠に `winver` と入力して **Enter** を押します。
-3. **「バージョン 24H2」**（またはそれ以降）で、**「OS ビルド 26100」** 以上になっていれば OK です。
+`Python 3.10.x`、`3.11.x`、`3.12.x` のいずれかが表示されれば準備 OK です。
 
-### 準備 1：Windows の「開発者モード」をオンにする
+※表示されない・エラーになる場合は、[Python 公式サイト](https://www.python.org/downloads/windows/) から Python 3.12 をダウンロードしてインストールしてください。**インストールの最初の画面で「Add python.exe to PATH」にチェックを入れる** のがポイントです。
 
-アプリを Windows に一時インストールして動かすために必要です。
+### 準備 2：アプリをダウンロードして解凍する
 
-1. Windows の **スタートメニュー** → **設定**（歯車マーク）を開きます。
-2. 左メニューの **「システム」** → **「開発者向け」** をクリックします。
-3. **「開発者モード」** のスイッチを **オン** にします（確認画面が出たら「はい」）。
+1. このリポジトリページ右上付近の **`<> Code`** → **`Download ZIP`** をクリックします。
+2. ダウンロードした ZIP ファイルを右クリック → **「すべて展開」** を選び、分かりやすいフォルダ（例：`C:\work\AudioTranscriber-app`）に解凍します。
 
-### 準備 2：Visual Studio（無料版）を入れる
+### 起動手順：`start.bat` をダブルクリックする
 
-※すでに Visual Studio が入っている場合は、Visual Studio Installer の「変更」から以下のワークロードが入っているか確認してください。
+1. 解凍したフォルダの中にある **`start.bat`** をダブルクリックします。
+2. 初回だけ、専用環境（`.venv`）の作成と必要な部品（`faster-whisper` など）のインストールが自動で行われるため、**数分かかることがあります**（黒い画面は閉じずにそのままお待ちください）。
+3. 準備が終わると自動でブラウザが開き、`http://127.0.0.1:8000` に文字起こし画面が表示されます。
+4. 2 回目以降は依存パッケージに変更がなければすぐに起動します。終了するときは黒い画面を閉じてください。
 
-1. [Visual Studio Community（無料版）](https://visualstudio.microsoft.com/ja/vs/community/) をダウンロードして起動します。
-2. インストールする機能（「ワークロード」）を選ぶ画面が出たら、以下の 1 つにチェックを入れてインストールします：
-   - **WinUI アプリケーション開発**（または **Windows アプリケーション開発**）
-3. インストールが終わったらパソコンを再起動します（求められた場合）。
+### macOS / Linux の場合
 
-### 手順 1：アプリ一式をダウンロードして解凍する
+ターミナルでリポジトリフォルダに移動して、以下を実行します。
 
-Git コマンドを使わなくても、ブラウザから ZIP でダウンロードできます。
+```bash
+chmod +x start.sh
+./start.sh
+```
 
-1. このリポジトリページ（https://github.com/nankojin-ops/AudioTranscriber-app）を開きます。
-2. ページ右上あたりの緑色のボタン **`<> Code`** をクリックし、**`Download ZIP`** をクリックします。
-3. ダウンロードした ZIP ファイルを右クリック → **「すべて展開」** を選び、分かりやすい場所（例：`C:\work\AudioTranscriber-app`）に解凍します。
-
-### 手順 2：Visual Studio で開く
-
-1. 解凍したフォルダの中にある **`AudioTranscriber.sln`** をダブルクリックして Visual Studio で開きます。
-2. 「ソリューション エクスプローラー」で **`AudioTranscriber.App`** を右クリックし、**「スタートアップ プロジェクトに設定」** をクリックします（文字が太字になります）。
-
-### 手順 3：上部の設定を「2 か所」合わせて起動する（重要）
-
-Visual Studio 画面の上側にあるツールバーを確認してください。
-
-1. **パソコンの種類（プラットフォーム）を選ぶ**
-   - `Any CPU` になっている場合はクリックして、お使いの PC に合わせて変更します：
-     - Intel / AMD の一般的な Windows PC → **`x64`**
-     - Snapdragon 搭載の Copilot+ PC など → **`ARM64`**
-   - *分からない場合*：「設定」→「システム」→「バージョン情報」→「システムの種類」を見て、`x64 ベース` なら `x64`、`ARM ベース` なら `ARM64` を選びます。
-2. **緑色の再生ボタン（▶）を押す**
-   - ボタンの文字が **`AudioTranscriber.App (Package)`** になっていることを確認してクリックします（または **`F5`** キー）。
-   - ※初回は必要な部品のダウンロードと組み立て（ビルド）を行うため、**1〜3 分ほど**かかります。
-
-### 手順 4：アプリの使い方
-
-「音声文字起こし」ウィンドウが開いたら準備完了です。
-
-1. 文字起こししたい音声ファイル（`.wav`, `.mp3`, `.m4a`, `.flac` など）を、アプリの枠内に **ドラッグ＆ドロップ** します（「ファイルを選択...」ボタンでも選べます）。
-2. **初回のみ（Copilot+ PC 以外の PC の場合）**：
-   - 「音声認識モデルのダウンロード」という案内画面が出ます。
-   - **「ダウンロードして続行」** を押すと、Windows Update 経由で音声認識モデルが自動ダウンロードされます（初回だけ数分かかります）。
-3. 処理が終わると下の枠に文字起こし結果が表示されます。**「コピー」** ボタンで全文をクリップボードにコピーできます。
-
-### うまく動かないとき
-
-- **パッケージ関連のエラーが出た場合**：ソリューション エクスプローラーの一番上にある `ソリューション 'AudioTranscriber'` を右クリック → **「NuGet パッケージの復元」** を実行してから、もう一度 ▶ を押してください。
-- **「非対応デバイス」と表示された場合**：準備 0 の `winver` で Windows 11 24H2（ビルド 26100 以上）になっているか確認してください。
-- **モデルのダウンロードが進んでいるか見たい場合**：Windows の **「設定」→「Windows Update」** で進捗を確認できます。
-- **複数ファイルを同時にドロップした場合**：現在のバージョンは単一ファイル処理のため、先頭の 1 ファイルを処理してその旨を通知バーで案内します。
+※Debian / Ubuntu 系 Linux で `venv` や `ensurepip` が不足している場合は、`sudo apt install python3-venv` などを先に実行してください。
 
 ---
 
-## 動作前提要件・注意事項
+## ブラウザ画面での使い方
 
-> **重要（試験段階 API に関する注意）**：
-> Windows AI の音声認識 API（`Microsoft.Windows.AI.Speech`）は現在 **Experimental（試験段階）** であり、本番環境での使用はサポートされていません。本 API を試すアプリは Microsoft Store へ公開しないでください。
+1. 枠内に音声ファイルを **ドラッグ＆ドロップ** するか、**「ファイルを選択...」** ボタンから選びます（上限 500 MB）。
+2. 必要に応じて設定（モデルサイズ・デバイス・計算精度・言語・`beam_size`）を選びます。
+   - **迷ったときの既定値**：モデル `small` / デバイス `自動判定` / 計算精度 `自動選択` / 言語 `自動検出` / `beam_size` `5`
+3. **「文字起こし開始」** ボタンを押します。
+   - **初回のみ**：選んだモデルを Hugging Face Hub から自動ダウンロードします（数分かかる場合があります）。
+4. 処理状況と経過時間が表示され、途中経過が順次出力エリアに追加されます。止めたい場合は **「キャンセル」** ボタンを押します。
+5. 完了したら、**「タイムスタンプ表示」** の切替、**「コピー」**、**「.txt 保存」**、**「.srt 保存」** が使えます。
 
-- **OS**：Windows 11 バージョン 24H2（ビルド 26100）以降
-- **SDK**：Windows App SDK `2.7.1-experimental`（NuGet 経由で自動復元）
-- **ハードウェア**：
-  - Copilot+ PC（NPU 搭載）：モデルがプレインストールされており最適に動作します。
-  - 一般的な Windows 11 PC（CPU）：初回利用時にオプションの音声認識モデルを Windows Update 経由でオンデマンドダウンロードします（推奨：4物理コア以上、ベースクロック 3GHz 以上、L3 キャッシュ 32MB 以上）。
-  - GPU での音声認識は非対応です。
-- **パッケージ形式**：`systemAIModels` 機能宣言が必要なため、必ず **MSIX パッケージ（Packaged）** として実行してください。
+---
 
-## 音声認識モデルの管理
+## モデルの選び方
 
-- **ダウンロード**：CPU 環境で初めて文字起こしを行う際に確認ダイアログが表示されます。同意すると Windows Update 経由でバックグラウンドダウンロードされます。進行状況は「設定 > Windows Update」で確認できます。
-- **削除**：不要になった音声認識モデルは「設定 > システム > AI コンポーネント」から削除できます。
+| モデルサイズ | 特徴 | 目安の用途 |
+| --- | --- | --- |
+| `tiny` | 最速・最軽量 | 動作確認、メモ程度の短い音声 |
+| `base` | 高速・軽量 | 会議の雰囲気確認、軽作業 |
+| `small` | 標準・バランス良好（既定・推奨） | 一般的な日本語文字起こし |
+| `medium` | 高精度（やや重い） | 丁寧な議事録作成 |
+| `large-v3` | 最高精度・重量 | 専門用語が多い重要な音声（GPU 推奨） |
+| `large-v3-turbo` | 高精度・高速 | GPU がある環境で精度と速度を両立したいとき |
+
+※モデルファイルは初回のみダウンロードされ、以降はキャッシュが再利用されます。
+
+## GPU（NVIDIA CUDA）利用時の補足
+
+- デバイスを **「自動判定」** にしておくと、CUDA が使える環境では自動的に GPU（`float16`）を使用し、使えない環境や実行時エラー発生時は **CPU（`int8`）へ自動フォールバック** します。
+- Windows 環境で GPU を使うには、対応する NVIDIA ドライバおよび CUDA / cuDNN ランタイムが必要になる場合があります。
+- **「CPU」** を選んだ場合、`float16` は非対応のため UI で選択不可になり、API に直接指定した場合はエラーを返します。
+
+## 音声形式（`.wma` 等）に関する注意
+
+- 音声デコードは `faster-whisper` に同梱される PyAV（`av`）経由で行うため、通常は別途 FFmpeg を手動インストールする必要はありません。
+- ただし、特殊なコーデック（一部の `.wma` バリアント等）は環境によってデコードできない場合があります。その際は `.wav` や `.mp3` に変換してお試しください。
+
+---
+
+## トラブルシューティング
+
+- **`Python 3.10 以上が見つかりません` と表示される**
+  - Python 3.10〜3.12 をインストールし、`py --version` で認識されることを確認してください。
+- **ポート `8000` がすでに使われている**
+  - 明示的に `--port` を指定していない場合、アプリは自動的に `8001`〜`8010` の空きポートを探して起動します。
+- **モデル読み込みで止まっているように見える**
+  - 初回はモデルサイズのダウンロードに時間がかかります。インターネット接続と空きディスク容量（数百 MB〜数 GB）を確認してください。
+- **CUDA エラーが出る / GPU が使われない**
+  - デバイスを「自動判定」または「CPU」、計算精度を「自動選択」または「`int8`」にして再実行してください。
+- **アップロードが失敗する / 409 エラーが出る**
+  - 同時に実行できる文字起こしは 1 件までです。実行中の処理が終わるかキャンセルしてから再度お試しください。
+- **起動に失敗して依存パッケージがおかしくなった**
+  - フォルダ内の `.venv` フォルダを削除してから、もう一度 `start.bat`（または `start.sh`）を実行してください。
 
 ---
 
@@ -114,25 +115,55 @@ Visual Studio 画面の上側にあるツールバーを確認してください
 
 ```text
 AudioTranscriber-app/
-├── AudioTranscriber.sln
-├── .github/workflows/build.yml        # Windows ランナー CI（テスト + x64 / ARM64 ビルド）
-└── src/
-    ├── AudioTranscriber.Core/         # プラットフォーム非依存のコアロジック（net8.0）
-    ├── AudioTranscriber.Core.Tests/   # xUnit 単体テスト
-    └── AudioTranscriber.App/          # WinUI 3 Packaged MSIX アプリ
+├── .gitattributes                # 改行コード固定（*.bat=crlf, *.sh/*.py=lf）
+├── .github/workflows/build.yml   # Python CI（Python 3.10 / 3.12）
+├── pyproject.toml                # ruff・pytest 設定
+├── requirements.txt              # 本番依存（fastapi, uvicorn, python-multipart, faster-whisper）
+├── requirements-dev.txt          # 開発・テスト用軽量依存（faster-whisper 非含有）
+├── run.py                        # 起動エントリポイント（ループバック検証・ソケット事前bind）
+├── start.bat                     # Windows 向け起動スクリプト
+├── start.sh                      # macOS / Linux 向け起動スクリプト
+├── app/
+│   ├── config.py                 # AppConfig・定数・環境変数ロード
+│   ├── models.py                 # Enum・Pydantic モデル・例外階層
+│   ├── validator.py              # ストリーミング受信・入力検証・Host/Origin 検証
+│   ├── engine.py                 # WhisperEngine 抽象化・CUDA フォールバック・キャッシュ
+│   ├── formatter.py              # TXT / SRT 整形
+│   ├── job_manager.py            # 非同期予約ガード・単一排他・daemon 実行・シャットダウン
+│   ├── main.py                   # FastAPI アプリ・純 ASGI SecurityMiddleware・API ルーター
+│   └── static/                   # 単一ページ静的 UI（HTML / CSS / Vanilla JS）
+└── tests/                        # 単体・API・セキュリティ・スクリプトテスト
 ```
 
-### コマンドラインでのビルド・テスト
+### テスト・Lint・構文確認
 
-```powershell
-# コアライブラリの単体テスト実行
-dotnet test src/AudioTranscriber.Core.Tests/AudioTranscriber.Core.Tests.csproj --configuration Release
+`faster-whisper` 未導入の軽量環境でも、モックエンジンにより決定論的テストをすべて実行できます。
 
-# WinUI 3 アプリのビルド（x64 / ARM64）
-dotnet build src/AudioTranscriber.App/AudioTranscriber.App.csproj --configuration Release -p:Platform=x64
-dotnet build src/AudioTranscriber.App/AudioTranscriber.App.csproj --configuration Release -p:Platform=ARM64
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m compileall -q app tests run.py
+.venv/bin/ruff check app tests run.py
+bash -n start.sh
+.venv/bin/pytest -q
 ```
+
+### 主な環境変数
+
+| 環境変数 | 既定値 | 説明 |
+| --- | --- | --- |
+| `AUDIOTRANSCRIBER_HOST` | `127.0.0.1` | ループバックアドレスのみ許可（`127.0.0.1` / `localhost` / `::1`） |
+| `AUDIOTRANSCRIBER_PORT` | `8000` | 待ち受けポート |
+| `AUDIOTRANSCRIBER_MAX_UPLOAD_BYTES` | `524288000` | アップロード上限バイト数（既定 500 MiB） |
+| `AUDIOTRANSCRIBER_DEFAULT_MODEL` | `small` | 既定モデルサイズ |
+| `AUDIOTRANSCRIBER_DEFAULT_DEVICE` | `auto` | 既定デバイス |
+| `AUDIOTRANSCRIBER_DEFAULT_COMPUTE_TYPE` | `auto` | 既定計算精度 |
+| `AUDIOTRANSCRIBER_DEFAULT_BEAM_SIZE` | `5` | 既定 `beam_size` |
+| `AUDIOTRANSCRIBER_NO_BROWSER` | （未設定） | `1` でブラウザ自動オープンを抑止 |
 
 ## サードパーティ通知
 
-Microsoft Learn の公式ドキュメントに記載の通り、Windows AI の音声認識 API は OpenAI Whisper モデルのコンポーネント（MIT License）を使用しています。詳細は [Speech Recognition with Windows AI APIs (Microsoft Learn)](https://learn.microsoft.com/ja-jp/windows/ai/apis/speech-recognition) をご参照ください。
+本アプリが利用する **faster-whisper** および **OpenAI Whisper** モデルは **MIT License** の下で提供されています。
+
+- faster-whisper: https://github.com/SYSTRAN/faster-whisper
+- OpenAI Whisper (MIT License): https://github.com/openai/whisper
