@@ -18,10 +18,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import (
+    ALLOWED_LLM_MODEL_VALUES,
+    ALLOWED_PROOFREAD_MODE_VALUES,
     AVAILABLE_COMPUTE_TYPES,
     AVAILABLE_DEVICES,
     AVAILABLE_LANGUAGES,
+    AVAILABLE_LLM_MODELS,
     AVAILABLE_MODELS,
+    AVAILABLE_PROOFREAD_MODES,
     DEFAULT_BEAM_SIZE,
     MAX_BEAM_SIZE,
     MIN_BEAM_SIZE,
@@ -31,12 +35,16 @@ from app.config import (
 from app.engine import FasterWhisperEngine, WhisperEngine
 from app.formatter import format_transcript
 from app.job_manager import JobManager
+from app.llm_engine import LlamaCppProofreadEngine, ProofreadEngine
 from app.models import (
     AppError,
     ErrorBody,
     ErrorResponse,
     HealthResponse,
     JobResponse,
+    ProofreadOptions,
+    ProofreadRequest,
+    ProofreadResponse,
     ValidationError,
 )
 from app.validator import (
@@ -217,10 +225,16 @@ def create_app(
     *,
     config: AppConfig | None = None,
     engine: WhisperEngine | None = None,
+    proofread_engine: ProofreadEngine | None = None,
 ) -> FastAPI:
     """DI 可能な FastAPI アプリケーションを生成する。"""
     resolved_config = config if config is not None else load_config()
     resolved_engine: WhisperEngine = engine if engine is not None else FasterWhisperEngine()
+    resolved_proofread_engine: ProofreadEngine = (
+        proofread_engine
+        if proofread_engine is not None
+        else LlamaCppProofreadEngine(config=resolved_config)
+    )
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -229,9 +243,11 @@ def create_app(
             config=resolved_config,
             engine=resolved_engine,
             upload_dir=upload_dir,
+            proofread_engine=resolved_proofread_engine,
         )
         fastapi_app.state.config = resolved_config
         fastapi_app.state.engine = resolved_engine
+        fastapi_app.state.proofread_engine = resolved_proofread_engine
         fastapi_app.state.job_manager = manager
         try:
             yield
@@ -332,6 +348,14 @@ def create_app(
                 "language": "auto",
                 "beam_size": resolved_config.default_beam_size,
             },
+            "proofread": {
+                "models": list(AVAILABLE_LLM_MODELS),
+                "modes": list(AVAILABLE_PROOFREAD_MODES),
+                "defaults": {
+                    "llm_model": resolved_config.default_llm_model,
+                    "mode": resolved_config.default_proofread_mode,
+                },
+            },
         }
 
     @fastapi_app.post("/api/transcribe", response_model=JobResponse, status_code=202)
@@ -372,17 +396,102 @@ def create_app(
             content=job_response.model_dump(mode="json"),
         )
 
+    @fastapi_app.post(
+        "/api/jobs/{job_id}/proofread",
+        response_model=ProofreadResponse,
+        status_code=202,
+    )
+    async def start_proofread_job(
+        request: Request,
+        job_id: str,
+        body: ProofreadRequest,
+    ) -> ProofreadResponse:
+        validated_id = validate_job_id(job_id)
+        llm_model = body.llm_model.strip()
+        mode = body.mode.strip()
+        if llm_model not in ALLOWED_LLM_MODEL_VALUES:
+            raise ValidationError(
+                "指定されたローカル LLM モデルは許可されていません。",
+                code="INVALID_LLM_MODEL",
+                detail={"field": "llm_model"},
+            )
+        if mode not in ALLOWED_PROOFREAD_MODE_VALUES:
+            raise ValidationError(
+                "指定された校正モードは許可されていません。",
+                code="INVALID_PROOFREAD_MODE",
+                detail={"field": "mode"},
+            )
+        manager: JobManager = request.app.state.job_manager
+        return manager.start_proofread(
+            validated_id,
+            ProofreadOptions(llm_model=llm_model, mode=mode),
+        )
+
+    @fastapi_app.get("/api/jobs/{job_id}/proofread", response_model=ProofreadResponse)
+    async def get_proofread_job(request: Request, job_id: str) -> ProofreadResponse:
+        validated_id = validate_job_id(job_id)
+        manager: JobManager = request.app.state.job_manager
+        return manager.get_proofread(validated_id)
+
+    @fastapi_app.post(
+        "/api/jobs/{job_id}/proofread/cancel",
+        response_model=ProofreadResponse,
+    )
+    async def cancel_proofread_job(request: Request, job_id: str) -> JSONResponse:
+        validated_id = validate_job_id(job_id)
+        manager: JobManager = request.app.state.job_manager
+        status_code, proofread_response = manager.request_cancel_proofread(validated_id)
+        return JSONResponse(
+            status_code=status_code,
+            content=proofread_response.model_dump(mode="json"),
+        )
+
     @fastapi_app.get("/api/jobs/{job_id}/download")
     async def download_job(
         request: Request,
         job_id: str,
         format: str | None = None,
         timestamps: str | None = None,
+        source: str | None = None,
     ) -> Response:
         validated_id = validate_job_id(job_id)
         fmt = _parse_download_format(format)
-        include_ts = _parse_bool_query(timestamps, default=True, field="timestamps")
+        resolved_source = "original" if source is None else source.strip().lower()
+        if resolved_source not in ("original", "proofread"):
+            raise ValidationError(
+                "source は original または proofread を指定してください。",
+                code="VALIDATION_ERROR",
+                detail={"field": "source"},
+            )
+
         manager: JobManager = request.app.state.job_manager
+        if resolved_source == "proofread":
+            if fmt != "txt":
+                raise ValidationError(
+                    "校正済みテキストのダウンロードは txt 形式のみ対応しています。",
+                    code="VALIDATION_ERROR",
+                    detail={"field": "format"},
+                )
+            original_filename, proofread_text = manager.get_completed_proofread_for_download(
+                validated_id
+            )
+            stem = (
+                original_filename.rsplit(".", 1)[0]
+                if "." in original_filename
+                else original_filename
+            )
+            download_name = f"{stem or 'transcript'}_proofread.txt"
+            return Response(
+                content=proofread_text.encode("utf-8"),
+                media_type="text/plain; charset=utf-8",
+                headers={
+                    "Content-Disposition": build_content_disposition(download_name),
+                    "X-Content-Type-Options": "nosniff",
+                    "Cache-Control": "no-store",
+                },
+            )
+
+        include_ts = _parse_bool_query(timestamps, default=True, field="timestamps")
         original_filename, segments = manager.get_completed_job_for_download(validated_id)
 
         content = format_transcript(segments, fmt, include_timestamps=include_ts)

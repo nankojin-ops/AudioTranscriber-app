@@ -88,10 +88,53 @@
           <p class="empty-placeholder">文字起こし結果がここに表示されます。</p>
         </div>
       </section>
+
+      <section id="proofread-card" class="card" aria-labelledby="proofread-heading">
+        <div class="result-header">
+          <h2 id="proofread-heading">4. ローカル LLM で文章校正（任意）</h2>
+        </div>
+        <div class="options-grid">
+          <div class="field field-wide">
+            <label for="llm-model-select">校正モデル</label>
+            <select id="llm-model-select" name="llm_model"></select>
+          </div>
+          <div class="field field-wide">
+            <label for="proofread-mode-select">校正モード</label>
+            <select id="proofread-mode-select" name="proofread_mode"></select>
+          </div>
+        </div>
+        <p class="hint-text">初回のみ実行エンジン（約 30 MB）とモデルをアプリフォルダ内（<code>.runtime/</code>・<code>.cache/llm/</code>）へ自動ダウンロードします。音声やテキストは外部に送信されません。</p>
+        <div class="actions">
+          <button id="proofread-btn" type="button" class="btn btn-primary" disabled>ローカル LLM で校正する</button>
+          <button id="proofread-cancel-btn" type="button" class="btn btn-danger hidden">校正をキャンセル</button>
+        </div>
+
+        <div id="proofread-status-row" class="proofread-status hidden" aria-live="polite">
+          <div class="status-row">
+            <span id="proofread-badge" class="badge">待機中</span>
+            <span id="proofread-elapsed" class="meta-text">経過時間: 0.0 秒</span>
+          </div>
+          <p id="proofread-stage-message" class="stage-message"></p>
+        </div>
+
+        <div class="result-header proofread-result-header">
+          <div class="tab-group" role="tablist" aria-label="表示テキスト切替">
+            <button id="view-proofread-btn" type="button" class="btn btn-tab active" role="tab" aria-selected="true">校正後の文章</button>
+            <button id="view-original-btn" type="button" class="btn btn-tab" role="tab" aria-selected="false">元の文字起こし</button>
+          </div>
+          <div class="result-controls">
+            <button id="proofread-copy-btn" type="button" class="btn btn-secondary" disabled>コピー</button>
+            <button id="proofread-download-txt-btn" type="button" class="btn btn-secondary" disabled>.txt 保存</button>
+          </div>
+        </div>
+        <div id="proofread-output" class="result-output proofread-output" role="region" aria-label="文章校正テキスト表示エリア">
+          <p class="empty-placeholder">文字起こし完了後に「ローカル LLM で校正する」を押すと、ここに読みやすく整形された文章が表示されます。</p>
+        </div>
+      </section>
     </main>
 
     <footer class="app-footer">
-      <p>ローカル専用（127.0.0.1） / faster-whisper (OpenAI Whisper MIT License)</p>
+      <p>ローカル専用（127.0.0.1） / faster-whisper (OpenAI Whisper MIT License) / llama.cpp (MIT License)</p>
     </footer>
   </div>
   <script src="/static/app.js" defer></script>

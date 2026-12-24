@@ -10,6 +10,7 @@ Visual Studio や Node.js のビルドは不要です。Windows では `start.ba
 - **ドラッグ＆ドロップで簡単操作**：`.wav`, `.mp3`, `.m4a`, `.flac`, `.ogg`, `.wma`, `.aac`, `.mp4`, `.mov`, `.webm` に対応しています。
 - **高速・柔軟な設定**：モデルサイズ（`tiny`〜`large-v3-turbo`）、デバイス（`auto` / `cpu` / `cuda`）、計算精度（`auto` / `int8` / `float16` / `float32`）、言語（自動検出 / 日本語 / 英語など）、`beam_size` を画面から選べます。
 - **使いやすい出力機能**：タイムスタンプ表示の ON/OFF 切替、ワンクリックコピー、`.txt` 保存、`.srt` 字幕ファイル保存に対応しています。
+- **ローカル LLM による文章校正（任意）**：文字起こし完了後、`llama.cpp` ポータブル版と GGUF モデルをアプリフォルダ内（`.runtime/`・`.cache/llm/`）に自動配置し、外部へ送信せずに読みやすい文章へ整形できます。
 - **安心のキャンセルと自動後片付け**：処理中のキャンセルに対応し、成功・失敗・キャンセルいずれの場合も一時アップロードファイルは自動削除されます。
 
 ---
@@ -45,7 +46,7 @@ py --version
 4. 2 回目以降は依存パッケージに変更がなければすぐに起動します。終了するときは黒い画面を閉じてください。
 
 > **保存先について（完全ポータブル構成）**
-> 仮想環境（`.venv/`）、ダウンロードしたモデル・`pip` キャッシュ・処理中の一時ファイル（`.cache/`）は、**すべてアプリの実行フォルダ内**に保存されます。不要になったらアプリフォルダごと削除するだけで PC に残りません。
+> 仮想環境（`.venv/`）、ダウンロードした文字起こしモデル・`pip` キャッシュ・処理中の一時ファイル（`.cache/`）、ローカル LLM の実行バイナリ（`.runtime/llama.cpp/`）とモデル（`.cache/llm/`）は、**すべてアプリの実行フォルダ内**に保存されます。不要になったらアプリフォルダごと削除するだけで PC に残りません。
 
 ### macOS / Linux の場合
 
@@ -69,6 +70,10 @@ chmod +x start.sh
    - **初回のみ**：選んだモデルを Hugging Face Hub から自動ダウンロードします（数分かかる場合があります）。
 4. 処理状況と経過時間が表示され、途中経過が順次出力エリアに追加されます。止めたい場合は **「キャンセル」** ボタンを押します。
 5. 完了したら、**「タイムスタンプ表示」** の切替、**「コピー」**、**「.txt 保存」**、**「.srt 保存」** が使えます。
+6. **（任意）ローカル LLM で文章校正**：**「4. ローカル LLM で文章校正（任意）」** カードで校正モデル・校正モードを選び、**「ローカル LLM で校正する」** を押します。
+   - **初回のみ**：`llama.cpp` 実行バイナリ（約 30 MB）と選んだ GGUF モデルをアプリフォルダ内へ自動ダウンロードします（2 回目以降はオフラインでも動作します）。
+   - 完了後、**「校正後の文章」／「元の文字起こし」** タブの切替、**「コピー」**、**「.txt 保存」**（`<元ファイル名>_proofread.txt`）が使えます。処理中は **「校正をキャンセル」** ボタンで停止できます。
+   - ※校正済みデータの `.srt` 保存には対応していません。
 
 ---
 
@@ -84,6 +89,25 @@ chmod +x start.sh
 | `large-v3-turbo` | 高精度・高速 | GPU がある環境で精度と速度を両立したいとき |
 
 ※モデルファイルは初回のみ実行フォルダ内の `.cache/huggingface/hub/` へダウンロードされ、以降はキャッシュが再利用されます。
+
+## 文章校正用ローカル LLM モデルの選び方
+
+PC の搭載メモリに合わせて選択できます。校正開始前には Whisper モデルを自動解放し、文字起こし開始前には `llama-server` を自動停止してメモリを節約します。
+
+| モデル ID | 表示名・特徴 | 容量目安 | おすすめ環境 |
+| --- | --- | --- | --- |
+| `qwen2.5-1.5b` | Qwen2.5 1.5B（既定・軽量） | 約 1.1 GB | **メモリ 8GB 推奨** |
+| `qwen2.5-3b` | Qwen2.5 3B（標準・バランス） | 約 2.1 GB | メモリ 8GB〜16GB 向け |
+| `qwen3-4b` | Qwen3 4B（高精度・思考モード自動オフ） | 約 2.5 GB | **メモリ 16GB 推奨** |
+| `qwen2.5-7b` | Qwen2.5 7B（最高精度・重め・2 分割 GGUF） | 約 4.7 GB | メモリ 16GB 以上（処理時間・空き容量に余裕があるとき） |
+
+校正モードは以下から選べます。
+
+- **読みやすく整形**（既定）：誤字・脱字の修正、句読点の補完、フィラー（「えーと」等）除去、段落分けを行います。
+- **軽い校正**：元の発言や口調をなるべく残しつつ、明らかな誤字・句読点のみ整えます。
+- **要点整理**：重要な話題や決定事項を箇条書き（`- `）で整理します。
+
+※`llama.cpp` 実行バイナリ（`b13678`）は初回のみ実行フォルダ内の `.runtime/llama.cpp/b13678/` へ、GGUF モデルは `.cache/llm/<モデル ID>/` へダウンロードされます。
 
 ## GPU（NVIDIA CUDA）利用時の補足
 
@@ -137,6 +161,8 @@ AudioTranscriber-app/
 │   ├── models.py                 # Enum・Pydantic モデル・例外階層
 │   ├── validator.py              # ストリーミング受信・入力検証・Host/Origin 検証
 │   ├── engine.py                 # WhisperEngine 抽象化・CUDA フォールバック・キャッシュ
+│   ├── llm_runtime.py            # llama.cpp ポータブル版・GGUF モデルの自動取得と安全展開
+│   ├── llm_engine.py             # LlamaCppProofreadEngine（127.0.0.1 専用・思考タグ除去・分割校正）
 │   ├── formatter.py              # TXT / SRT 整形
 │   ├── job_manager.py            # 非同期予約ガード・単一排他・daemon 実行・シャットダウン
 │   ├── main.py                   # FastAPI アプリ・純 ASGI SecurityMiddleware・API ルーター
@@ -168,11 +194,15 @@ bash -n start.sh
 | `AUDIOTRANSCRIBER_DEFAULT_DEVICE` | `auto` | 既定デバイス |
 | `AUDIOTRANSCRIBER_DEFAULT_COMPUTE_TYPE` | `auto` | 既定計算精度 |
 | `AUDIOTRANSCRIBER_DEFAULT_BEAM_SIZE` | `5` | 既定 `beam_size` |
+| `AUDIOTRANSCRIBER_DEFAULT_LLM_MODEL` | `qwen2.5-1.5b` | 既定の校正用ローカル LLM モデル |
+| `AUDIOTRANSCRIBER_DEFAULT_PROOFREAD_MODE` | `readable` | 既定の校正モード（`readable` / `light` / `summary`） |
+| `AUDIOTRANSCRIBER_LLAMA_SERVER_BIN` | （未設定） | 既存の `llama-server` 実行ファイルを直接指定する場合に使用 |
 | `AUDIOTRANSCRIBER_NO_BROWSER` | （未設定） | `1` でブラウザ自動オープンを抑止 |
 
 ## サードパーティ通知
 
-本アプリが利用する **faster-whisper** および **OpenAI Whisper** モデルは **MIT License** の下で提供されています。
+本アプリが利用する **faster-whisper**、**OpenAI Whisper** モデル、および文章校正エンジン **llama.cpp** は **MIT License** の下で提供されています。
 
 - faster-whisper: https://github.com/SYSTRAN/faster-whisper
 - OpenAI Whisper (MIT License): https://github.com/openai/whisper
+- llama.cpp (MIT License): https://github.com/ggml-org/llama.cpp

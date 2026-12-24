@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ipaddress
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final
 
 ALLOWED_EXTENSIONS: Final[tuple[str, ...]] = (
@@ -92,6 +93,90 @@ DEFAULT_JOB_TTL_SECONDS: Final[float] = 3600.0
 DEFAULT_MAX_JOB_TEXT_CHARS: Final[int] = 5_000_000
 DEFAULT_SHUTDOWN_WAIT_SECONDS: Final[float] = 5.0
 
+LLAMA_CPP_RELEASE_TAG: Final[str] = "b13678"
+
+
+@dataclass(frozen=True, slots=True)
+class LlmModelSpec:
+    """ローカル LLM（GGUF）モデルのメタ情報。"""
+
+    model_id: str
+    label: str
+    repo_id: str
+    files: tuple[str, ...]
+    primary_file: str
+    disable_thinking: bool = False
+
+
+LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
+    "qwen2.5-1.5b": LlmModelSpec(
+        model_id="qwen2.5-1.5b",
+        label="Qwen2.5 1.5B（軽量・メモリ 8GB 推奨・約 1.1 GB）",
+        repo_id="Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+        files=("qwen2.5-1.5b-instruct-q4_k_m.gguf",),
+        primary_file="qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        disable_thinking=False,
+    ),
+    "qwen2.5-3b": LlmModelSpec(
+        model_id="qwen2.5-3b",
+        label="Qwen2.5 3B（標準・バランス・メモリ 8GB〜16GB 向け・約 2.1 GB）",
+        repo_id="Qwen/Qwen2.5-3B-Instruct-GGUF",
+        files=("qwen2.5-3b-instruct-q4_k_m.gguf",),
+        primary_file="qwen2.5-3b-instruct-q4_k_m.gguf",
+        disable_thinking=False,
+    ),
+    "qwen3-4b": LlmModelSpec(
+        model_id="qwen3-4b",
+        label="Qwen3 4B（高精度・メモリ 16GB 推奨・約 2.5 GB）",
+        repo_id="Qwen/Qwen3-4B-GGUF",
+        files=("Qwen3-4B-Q4_K_M.gguf",),
+        primary_file="Qwen3-4B-Q4_K_M.gguf",
+        disable_thinking=True,
+    ),
+    "qwen2.5-7b": LlmModelSpec(
+        model_id="qwen2.5-7b",
+        label="Qwen2.5 7B（最高精度・メモリ 16GB 以上向け・重め・約 4.7 GB）",
+        repo_id="Qwen/Qwen2.5-7B-Instruct-GGUF",
+        files=(
+            "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+            "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf",
+        ),
+        primary_file="qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+        disable_thinking=False,
+    ),
+}
+
+AVAILABLE_LLM_MODELS: Final[tuple[dict[str, str], ...]] = tuple(
+    {"value": spec.model_id, "label": spec.label} for spec in LLM_MODEL_SPECS.values()
+)
+
+AVAILABLE_PROOFREAD_MODES: Final[tuple[dict[str, str], ...]] = (
+    {
+        "value": "readable",
+        "label": "読みやすく整形（誤字修正・句読点・フィラー除去・段落分け）",
+    },
+    {
+        "value": "light",
+        "label": "軽い校正（発言をなるべく残して誤字・句読点のみ修正）",
+    },
+    {
+        "value": "summary",
+        "label": "要点整理（箇条書きで要点をまとめる）",
+    },
+)
+
+ALLOWED_LLM_MODEL_VALUES: Final[frozenset[str]] = frozenset(LLM_MODEL_SPECS.keys())
+ALLOWED_PROOFREAD_MODE_VALUES: Final[frozenset[str]] = frozenset(
+    item["value"] for item in AVAILABLE_PROOFREAD_MODES
+)
+
+DEFAULT_LLM_MODEL: Final[str] = "qwen2.5-1.5b"
+DEFAULT_PROOFREAD_MODE: Final[str] = "readable"
+DEFAULT_PROOFREAD_CHUNK_CHARS: Final[int] = 1200
+DEFAULT_LLM_CTX_SIZE: Final[int] = 4096
+DEFAULT_LLM_MAX_TOKENS: Final[int] = 2048
+DEFAULT_LLM_TIMEOUT_SECONDS: Final[float] = 300.0
+
 
 def normalize_host_for_loopback(host: str) -> str:
     """比較用にホスト文字列を小文字化・IPv6 角括弧除去して正規化する。"""
@@ -169,6 +254,12 @@ class AppConfig:
     shutdown_wait_seconds: float = DEFAULT_SHUTDOWN_WAIT_SECONDS
     no_browser: bool = False
     allowed_extensions: tuple[str, ...] = ALLOWED_EXTENSIONS
+    app_root: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent)
+    default_llm_model: str = DEFAULT_LLM_MODEL
+    default_proofread_mode: str = DEFAULT_PROOFREAD_MODE
+    proofread_chunk_chars: int = DEFAULT_PROOFREAD_CHUNK_CHARS
+    llm_ctx_size: int = DEFAULT_LLM_CTX_SIZE
+    llm_timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
 
 
 def load_config() -> AppConfig:
@@ -217,6 +308,16 @@ def load_config() -> AppConfig:
         max_value=MAX_BEAM_SIZE,
     )
 
+    default_llm_model = os.getenv("AUDIOTRANSCRIBER_DEFAULT_LLM_MODEL", DEFAULT_LLM_MODEL)
+    if default_llm_model not in ALLOWED_LLM_MODEL_VALUES:
+        raise ValueError("AUDIOTRANSCRIBER_DEFAULT_LLM_MODEL の値が不正です。")
+
+    default_proofread_mode = os.getenv(
+        "AUDIOTRANSCRIBER_DEFAULT_PROOFREAD_MODE", DEFAULT_PROOFREAD_MODE
+    )
+    if default_proofread_mode not in ALLOWED_PROOFREAD_MODE_VALUES:
+        raise ValueError("AUDIOTRANSCRIBER_DEFAULT_PROOFREAD_MODE の値が不正です。")
+
     no_browser_raw = os.getenv("AUDIOTRANSCRIBER_NO_BROWSER", "").strip().lower()
     no_browser = no_browser_raw in ("1", "true", "yes")
 
@@ -231,4 +332,6 @@ def load_config() -> AppConfig:
         default_compute_type=default_compute_type,
         default_beam_size=default_beam_size,
         no_browser=no_browser,
+        default_llm_model=default_llm_model,
+        default_proofread_mode=default_proofread_mode,
     )

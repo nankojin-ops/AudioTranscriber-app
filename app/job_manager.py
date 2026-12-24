@@ -16,8 +16,10 @@ from uuid import uuid4
 
 from app.config import AppConfig
 from app.engine import WhisperEngine
+from app.llm_engine import ProofreadEngine
 from app.models import (
     TERMINAL_JOB_STATUSES,
+    TERMINAL_PROOFREAD_STATUSES,
     ConflictError,
     EngineError,
     ErrorBody,
@@ -27,12 +29,19 @@ from app.models import (
     JobStage,
     JobStatus,
     NotFoundError,
+    ProofreadCancelledError,
+    ProofreadOptions,
+    ProofreadRecord,
+    ProofreadResponse,
+    ProofreadStage,
+    ProofreadStatus,
     ResolvedRuntime,
     Segment,
     ServiceUnavailableError,
     TranscriptionCancelledError,
     TranscriptionError,
     TranscriptionOptions,
+    ValidationError,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,8 +97,25 @@ class _JobProgressCallback:
         self._manager._append_segment(self._record, segment)
 
 
+class _ProofreadProgressCallback:
+    """校正ワーカースレッドから JobManager へ安全に進捗を反映するコールバック。"""
+
+    def __init__(self, manager: JobManager, record: JobRecord, proofread: ProofreadRecord) -> None:
+        self._manager = manager
+        self._record = record
+        self._proofread = proofread
+
+    def on_stage_change(self, stage: ProofreadStage) -> None:
+        """校正ステージを更新する。"""
+        self._manager._update_proofread_stage(self._proofread, stage)
+
+    def on_chunk_progress(self, completed: int, total: int, partial_text: str) -> None:
+        """校正チャンク進捗と途中テキストを更新する。"""
+        self._manager._update_proofread_progress(self._proofread, completed, total, partial_text)
+
+
 class JobManager:
-    """同時 1 ジョブ制限の文字起こしジョブマネージャ。"""
+    """同時 1 ジョブ制限の文字起こし・文章校正ジョブマネージャ。"""
 
     def __init__(
         self,
@@ -97,11 +123,13 @@ class JobManager:
         config: AppConfig,
         engine: WhisperEngine,
         upload_dir: Path,
+        proofread_engine: ProofreadEngine | None = None,
         monotonic_fn: Callable[[], float] | None = None,
         now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self._config = config
         self._engine = engine
+        self._proofread_engine = proofread_engine
         self._upload_dir = upload_dir
         self._monotonic = monotonic_fn if monotonic_fn is not None else time.monotonic
         self._now = now_fn if now_fn is not None else _utc_now
@@ -110,9 +138,11 @@ class JobManager:
         self._jobs: dict[str, JobRecord] = {}
         self._upload_reservation_token: str | None = None
         self._active_job_id: str | None = None
+        self._active_proofread_job_id: str | None = None
         self._shutting_down: bool = False
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._active_threads: dict[str, threading.Thread] = {}
+        self._active_proofread_threads: dict[str, threading.Thread] = {}
 
     @property
     def upload_dir(self) -> Path:
@@ -130,15 +160,27 @@ class JobManager:
         expired_ids = [
             job_id
             for job_id, record in self._jobs.items()
-            if record.status in TERMINAL_JOB_STATUSES
+            if job_id != self._active_proofread_job_id
+            and record.status in TERMINAL_JOB_STATUSES
             and record.finished_monotonic is not None
             and (now_mono - record.finished_monotonic) >= self._config.job_ttl_seconds
+            and (
+                record.proofread is None
+                or record.proofread.status in TERMINAL_PROOFREAD_STATUSES
+            )
         ]
         for job_id in expired_ids:
             self._jobs.pop(job_id, None)
 
         terminal_records = [
-            record for record in self._jobs.values() if record.status in TERMINAL_JOB_STATUSES
+            record
+            for record in self._jobs.values()
+            if record.job_id != self._active_proofread_job_id
+            and record.status in TERMINAL_JOB_STATUSES
+            and (
+                record.proofread is None
+                or record.proofread.status in TERMINAL_PROOFREAD_STATUSES
+            )
         ]
         overflow = len(terminal_records) - self._config.max_retained_jobs
         if overflow > 0:
@@ -170,6 +212,12 @@ class JobManager:
         with self._lock:
             if self._shutting_down:
                 raise ServiceUnavailableError()
+            if self._active_proofread_job_id is not None:
+                raise ConflictError(
+                    "現在ローカル LLM による文章校正が実行中です。"
+                    "完了またはキャンセル後に再試行してください。",
+                    code="PROOFREAD_ALREADY_RUNNING",
+                )
             if self._upload_reservation_token is not None or self._active_job_id is not None:
                 raise ConflictError(
                     "現在別の文字起こし処理が実行中です。完了またはキャンセル後に再試行してください。",
@@ -220,6 +268,18 @@ class JobManager:
                 reservation.committed = True
                 reservation.temp_paths.clear()
                 raise ServiceUnavailableError()
+
+            if self._active_proofread_job_id is not None:
+                if self._upload_reservation_token == reservation.token:
+                    self._upload_reservation_token = None
+                _safe_unlink(temp_path)
+                reservation.committed = True
+                reservation.temp_paths.clear()
+                raise ConflictError(
+                    "現在ローカル LLM による文章校正が実行中です。"
+                    "完了またはキャンセル後に再試行してください。",
+                    code="PROOFREAD_ALREADY_RUNNING",
+                )
 
             if self._upload_reservation_token != reservation.token:
                 _safe_unlink(temp_path)
@@ -382,6 +442,12 @@ class JobManager:
                 record.started_at = self._now()
                 record.started_monotonic = self._monotonic()
 
+            if self._proofread_engine is not None:
+                try:
+                    self._proofread_engine.release_cache()
+                except Exception as exc:
+                    logger.warning("LLM キャッシュ解放に失敗しました (%s)", type(exc).__name__)
+
             result = self._engine.transcribe(
                 record.temp_path,
                 record.options,
@@ -466,7 +532,11 @@ class JobManager:
         """ヘルス状態（busy と active_job_id）を返す。"""
         with self._lock:
             self._purge_expired_locked()
-            busy = self._upload_reservation_token is not None or self._active_job_id is not None
+            busy = (
+                self._upload_reservation_token is not None
+                or self._active_job_id is not None
+                or self._active_proofread_job_id is not None
+            )
             return HealthResponse(status="ok", busy=busy, active_job_id=self._active_job_id)
 
     def _to_response(self, record: JobRecord, *, since_index: int | None) -> JobResponse:
@@ -508,6 +578,52 @@ class JobManager:
             error=record.error,
         )
 
+    def _to_proofread_response(self, job_id: str, proofread: ProofreadRecord) -> ProofreadResponse:
+        """ProofreadRecord を API 応答モデルへ変換する（ロック保持前提）。"""
+        now_mono = self._monotonic()
+        if proofread.started_monotonic is None:
+            elapsed = 0.0
+        elif proofread.finished_monotonic is not None:
+            elapsed = max(0.0, proofread.finished_monotonic - proofread.started_monotonic)
+        else:
+            elapsed = max(0.0, now_mono - proofread.started_monotonic)
+
+        return ProofreadResponse(
+            job_id=job_id,
+            status=proofread.status,
+            stage=proofread.stage,
+            llm_model=proofread.llm_model,
+            mode=proofread.mode,
+            completed_chunks=proofread.completed_chunks,
+            total_chunks=proofread.total_chunks,
+            text=proofread.text,
+            elapsed_seconds=round(elapsed, 3),
+            started_at=proofread.started_at,
+            finished_at=proofread.finished_at,
+            error=proofread.error,
+        )
+
+    def _update_proofread_stage(self, proofread: ProofreadRecord, stage: ProofreadStage) -> None:
+        with self._lock:
+            if proofread.status in TERMINAL_PROOFREAD_STATUSES:
+                return
+            if proofread.status != ProofreadStatus.CANCELING:
+                proofread.stage = stage
+
+    def _update_proofread_progress(
+        self,
+        proofread: ProofreadRecord,
+        completed: int,
+        total: int,
+        partial_text: str,
+    ) -> None:
+        with self._lock:
+            if proofread.status in TERMINAL_PROOFREAD_STATUSES or proofread.cancel_event.is_set():
+                return
+            proofread.completed_chunks = completed
+            proofread.total_chunks = total
+            proofread.text = partial_text
+
     def get_job(self, job_id: str, *, since_index: int | None = None) -> JobResponse:
         """ジョブ状態を取得する。"""
         with self._lock:
@@ -539,6 +655,267 @@ class JobManager:
                     code="JOB_RESULT_UNAVAILABLE",
                 )
             return record.filename, list(record.segments)
+
+    def start_proofread(self, job_id: str, options: ProofreadOptions) -> ProofreadResponse:
+        """完了済みジョブの文字起こし本文に対してローカル LLM 文章校正を開始する。"""
+        if self._proofread_engine is None:
+            raise ServiceUnavailableError(
+                "ローカル LLM 文章校正機能が有効ではありません。",
+                code="PROOFREAD_UNAVAILABLE",
+            )
+
+        with self._lock:
+            self._purge_expired_locked()
+            if self._shutting_down:
+                raise ServiceUnavailableError()
+            record = self._jobs.get(job_id)
+            if record is None:
+                raise NotFoundError(
+                    "指定されたジョブが見つかりません。期限切れの可能性があります。"
+                )
+            if record.status != JobStatus.COMPLETED:
+                raise ConflictError(
+                    "文字起こしが完了したジョブのみ文章校正を実行できます。",
+                    code="JOB_NOT_READY",
+                )
+            raw_text = "\n".join(seg.text for seg in record.segments if seg.text.strip()).strip()
+            if not raw_text:
+                raise ValidationError(
+                    "校正対象の文字起こしテキストが空です。",
+                    code="EMPTY_TRANSCRIPT",
+                )
+            if (
+                self._upload_reservation_token is not None
+                or self._active_job_id is not None
+                or self._active_proofread_job_id is not None
+            ):
+                raise ConflictError(
+                    "現在別の処理が実行中です。完了またはキャンセル後に再試行してください。",
+                    code="JOB_ALREADY_RUNNING",
+                )
+
+            proofread = ProofreadRecord(
+                llm_model=options.llm_model,
+                mode=options.mode,
+                created_monotonic=self._monotonic(),
+                status=ProofreadStatus.QUEUED,
+                stage=ProofreadStage.QUEUED,
+            )
+            record.proofread = proofread
+            self._active_proofread_job_id = job_id
+
+            worker = threading.Thread(
+                target=self._run_proofread_worker,
+                args=(record, proofread, raw_text, options),
+                name=f"proofread-{job_id[:8]}",
+                daemon=True,
+            )
+            proofread.worker_thread = worker
+            self._active_proofread_threads[job_id] = worker
+            response = self._to_proofread_response(job_id, proofread)
+
+        try:
+            worker.start()
+        except Exception as exc:
+            logger.exception("校正ワーカースレッドの起動に失敗しました (%s)", type(exc).__name__)
+            with self._lock:
+                proofread.status = ProofreadStatus.FAILED
+                proofread.stage = ProofreadStage.FAILED
+                proofread.error = ErrorBody(
+                    code="PROOFREAD_FAILED",
+                    message="文章校正処理の開始に失敗しました。",
+                )
+                proofread.finished_at = self._now()
+                proofread.finished_monotonic = self._monotonic()
+                proofread.worker_thread = None
+                self._active_proofread_threads.pop(job_id, None)
+                if self._active_proofread_job_id == job_id:
+                    self._active_proofread_job_id = None
+            raise
+
+        return response
+
+    def _run_proofread_worker(
+        self,
+        record: JobRecord,
+        proofread: ProofreadRecord,
+        raw_text: str,
+        options: ProofreadOptions,
+    ) -> None:
+        """daemon 校正ワーカースレッド本体。開始前に Whisper キャッシュを解放する。"""
+        callback = _ProofreadProgressCallback(self, record, proofread)
+        final_status: ProofreadStatus | None = None
+        final_error: ErrorBody | None = None
+
+        try:
+            with self._lock:
+                if (
+                    proofread.status != ProofreadStatus.QUEUED
+                    or proofread.cancel_event.is_set()
+                    or self._shutting_down
+                ):
+                    final_status = ProofreadStatus.CANCELED
+                    return
+                proofread.status = ProofreadStatus.RUNNING
+                proofread.stage = ProofreadStage.PREPARING_RUNTIME
+                proofread.started_at = self._now()
+                proofread.started_monotonic = self._monotonic()
+
+            # 8GB PC でメモリを圧迫しないよう、LLM 起動前に Whisper モデルを解放
+            try:
+                self._engine.release_cache()
+            except Exception as exc:
+                logger.warning(
+                    "Whisper モデルキャッシュ解放に失敗しました (%s)",
+                    type(exc).__name__,
+                )
+
+            assert self._proofread_engine is not None
+            result = self._proofread_engine.proofread(
+                raw_text,
+                options,
+                proofread.cancel_event,
+                callback,
+            )
+
+            with self._lock:
+                if proofread.cancel_event.is_set():
+                    final_status = ProofreadStatus.CANCELED
+                else:
+                    proofread.text = result.text
+                    proofread.total_chunks = result.total_chunks
+                    proofread.completed_chunks = result.total_chunks
+                    final_status = ProofreadStatus.COMPLETED
+
+        except ProofreadCancelledError:
+            final_status = ProofreadStatus.CANCELED
+        except EngineError as exc:
+            if proofread.cancel_event.is_set():
+                final_status = ProofreadStatus.CANCELED
+            else:
+                final_status = ProofreadStatus.FAILED
+                final_error = ErrorBody(code=exc.code, message=exc.message)
+        except Exception as exc:
+            if proofread.cancel_event.is_set():
+                final_status = ProofreadStatus.CANCELED
+            else:
+                logger.warning("文章校正中に未分類エラーが発生しました (%s)", type(exc).__name__)
+                final_status = ProofreadStatus.FAILED
+                final_error = ErrorBody(
+                    code="PROOFREAD_FAILED",
+                    message="文章校正処理中にエラーが発生しました。",
+                )
+        finally:
+            if final_status is None:
+                final_status = ProofreadStatus.CANCELED
+            with self._lock:
+                if proofread.cancel_event.is_set():
+                    final_status = ProofreadStatus.CANCELED
+                    final_error = None
+                if proofread.status not in TERMINAL_PROOFREAD_STATUSES:
+                    proofread.status = final_status
+                    proofread.stage = ProofreadStage(final_status.value)
+                    proofread.error = (
+                        final_error if final_status == ProofreadStatus.FAILED else None
+                    )
+                    proofread.finished_at = self._now()
+                    proofread.finished_monotonic = self._monotonic()
+                    if final_status in (ProofreadStatus.CANCELED, ProofreadStatus.FAILED):
+                        proofread.text = ""
+                proofread.worker_thread = None
+                self._active_proofread_threads.pop(record.job_id, None)
+                if self._active_proofread_job_id == record.job_id:
+                    self._active_proofread_job_id = None
+                self._purge_expired_locked()
+
+    def get_proofread(self, job_id: str) -> ProofreadResponse:
+        """指定ジョブの文章校正状態を取得する。"""
+        with self._lock:
+            self._purge_expired_locked()
+            record = self._jobs.get(job_id)
+            if record is None:
+                raise NotFoundError(
+                    "指定されたジョブが見つかりません。期限切れの可能性があります。"
+                )
+            if record.proofread is None:
+                raise NotFoundError(
+                    "このジョブではまだ文章校正が実行されていません。",
+                    code="PROOFREAD_NOT_FOUND",
+                )
+            return self._to_proofread_response(job_id, record.proofread)
+
+    def request_cancel_proofread(self, job_id: str) -> tuple[int, ProofreadResponse]:
+        """文章校正キャンセルを要求し、(HTTPステータス, ProofreadResponse) を返す。"""
+        with self._lock:
+            self._purge_expired_locked()
+            record = self._jobs.get(job_id)
+            if record is None:
+                raise NotFoundError(
+                    "指定されたジョブが見つかりません。期限切れの可能性があります。"
+                )
+            proofread = record.proofread
+            if proofread is None:
+                raise NotFoundError(
+                    "このジョブではまだ文章校正が実行されていません。",
+                    code="PROOFREAD_NOT_FOUND",
+                )
+
+            if proofread.status == ProofreadStatus.QUEUED:
+                proofread.cancel_event.set()
+                proofread.status = ProofreadStatus.CANCELED
+                proofread.stage = ProofreadStage.CANCELED
+                proofread.error = None
+                proofread.text = ""
+                proofread.finished_at = self._now()
+                proofread.finished_monotonic = self._monotonic()
+                proofread.worker_thread = None
+                self._active_proofread_threads.pop(job_id, None)
+                if self._active_proofread_job_id == job_id:
+                    self._active_proofread_job_id = None
+                status_code = 200
+            elif proofread.status == ProofreadStatus.RUNNING:
+                proofread.cancel_event.set()
+                proofread.status = ProofreadStatus.CANCELING
+                proofread.stage = ProofreadStage.CANCELING
+                status_code = 202
+            elif proofread.status == ProofreadStatus.CANCELING:
+                status_code = 202
+            elif proofread.status == ProofreadStatus.CANCELED:
+                status_code = 200
+            else:
+                raise ConflictError(
+                    "完了または失敗済みの文章校正はキャンセルできません。",
+                    code="PROOFREAD_NOT_CANCELABLE",
+                )
+
+            return status_code, self._to_proofread_response(job_id, proofread)
+
+    def get_completed_proofread_for_download(self, job_id: str) -> tuple[str, str]:
+        """ダウンロード用に完了済み校正の元ファイル名と校正本文を返す。"""
+        with self._lock:
+            self._purge_expired_locked()
+            record = self._jobs.get(job_id)
+            if record is None:
+                raise NotFoundError(
+                    "指定されたジョブが見つかりません。期限切れの可能性があります。"
+                )
+            proofread = record.proofread
+            if proofread is None or proofread.status in (
+                ProofreadStatus.IDLE,
+                ProofreadStatus.QUEUED,
+                ProofreadStatus.RUNNING,
+                ProofreadStatus.CANCELING,
+            ):
+                raise ConflictError(
+                    "文章校正がまだ完了していません。完了後にダウンロードしてください。",
+                    code="PROOFREAD_NOT_READY",
+                )
+            if proofread.status in (ProofreadStatus.FAILED, ProofreadStatus.CANCELED):
+                raise ConflictError(
+                    "この文章校正は完了していないため結果をダウンロードできません。",
+                    code="PROOFREAD_RESULT_UNAVAILABLE",
+                )
+            return record.filename, proofread.text
 
     def request_cancel(self, job_id: str) -> tuple[int, JobResponse]:
         """ジョブキャンセルを要求し、(HTTPステータスコード, JobResponse) を返す。"""
@@ -618,11 +995,40 @@ class JobManager:
                     if record.status == JobStatus.RUNNING:
                         record.status = JobStatus.CANCELING
                         record.stage = JobStage.CANCELING
-            threads = list(self._active_threads.values())
+
+                proofread = record.proofread
+                if proofread is not None:
+                    if proofread.status == ProofreadStatus.QUEUED:
+                        proofread.cancel_event.set()
+                        proofread.status = ProofreadStatus.CANCELED
+                        proofread.stage = ProofreadStage.CANCELED
+                        proofread.error = None
+                        proofread.text = ""
+                        proofread.finished_at = self._now()
+                        proofread.finished_monotonic = self._monotonic()
+                        proofread.worker_thread = None
+                        self._active_proofread_threads.pop(job_id, None)
+                        if self._active_proofread_job_id == job_id:
+                            self._active_proofread_job_id = None
+                    elif proofread.status in (ProofreadStatus.RUNNING, ProofreadStatus.CANCELING):
+                        proofread.cancel_event.set()
+                        if proofread.status == ProofreadStatus.RUNNING:
+                            proofread.status = ProofreadStatus.CANCELING
+                            proofread.stage = ProofreadStage.CANCELING
+
+            threads = list(self._active_threads.values()) + list(
+                self._active_proofread_threads.values()
+            )
         return temp_paths, threads
 
     def _finalize_shutdown(self, all_stopped: bool) -> None:
         """全ワーカースレッド停止確認後のみキャッシュ解放・upload_dir 一括削除を実行する。"""
+        if self._proofread_engine is not None:
+            try:
+                self._proofread_engine.release_cache()
+            except Exception as exc:
+                logger.warning("LLM キャッシュ解放に失敗しました (%s)", type(exc).__name__)
+
         if not all_stopped:
             logger.warning(
                 "シャットダウン待機時間を超えて実行中のワーカースレッドが残っているため、"
