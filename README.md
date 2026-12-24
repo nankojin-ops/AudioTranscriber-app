@@ -100,6 +100,10 @@ PC の搭載メモリに合わせて選択できます。校正開始前には W
 | `qwen2.5-3b` | Qwen2.5 3B（標準・バランス） | 約 2.1 GB | メモリ 8GB〜16GB 向け |
 | `qwen3-4b` | Qwen3 4B（高精度・思考モード自動オフ） | 約 2.5 GB | **メモリ 16GB 推奨** |
 | `qwen2.5-7b` | Qwen2.5 7B（最高精度・重め・2 分割 GGUF） | 約 4.7 GB | メモリ 16GB 以上（処理時間・空き容量に余裕があるとき） |
+| `gemma-3-1b` | Gemma 3 1B（超軽量） | 約 0.8 GB | **メモリ 8GB 推奨** |
+| `gemma-3-4b` | Gemma 3 4B（標準） | 約 2.5 GB | メモリ 8GB〜16GB 向け |
+| `gemma-4-e2b` | Gemma 4 E2B（最新・高性能・思考モード自動オフ） | 約 3.1 GB | メモリ 8GB〜16GB 向け |
+| `gemma-4-e4b` | Gemma 4 E4B（最新・最高精度・思考モード自動オフ） | 約 5.0 GB | メモリ 16GB 以上（処理時間・空き容量に余裕があるとき） |
 
 校正モードは以下から選べます。
 
@@ -206,3 +210,8 @@ bash -n start.sh
 - faster-whisper: https://github.com/SYSTRAN/faster-whisper
 - OpenAI Whisper (MIT License): https://github.com/openai/whisper
 - llama.cpp (MIT License): https://github.com/ggml-org/llama.cpp
+
+文章校正で選択可能な各ローカル LLM モデルには、それぞれ提供元のライセンスが適用されます。
+
+- Gemma 3（`ggml-org/gemma-3-1b-it-GGUF`, `ggml-org/gemma-3-4b-it-GGUF`）：Gemma Terms of Use（https://ai.google.dev/gemma/terms）
+- Gemma 4（`unsloth/gemma-4-E2B-it-GGUF`, `unsloth/gemma-4-E4B-it-GGUF`）：Apache 2.0 License（https://www.apache.org/licenses/LICENSE-2.0）
