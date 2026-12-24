@@ -100,6 +100,10 @@ def test_start_bat_encoding_crlf_and_safety() -> None:
     assert lines[2] == "chcp 65001 >nul 2>&1"
     for keyword in (
         "PYTHONUTF8=1",
+        "HF_HOME",
+        "HF_HUB_CACHE",
+        "PIP_CACHE_DIR",
+        "XDG_CACHE_HOME",
         "call :TRY_PY",
         "py -3.12",
         "py -3.11",
@@ -126,7 +130,13 @@ def test_start_bat_windows_cmd_lifecycle_and_shim(tmp_path: Path) -> None:
     shutil.copy2(REPO_ROOT / "start.bat", work_dir / "start.bat")
     req_file = work_dir / "requirements.txt"
     req_file.write_text("# test empty\n", encoding="utf-8")
-    (work_dir / "run.py").write_text('print("RUN_PY_OK")\n', encoding="utf-8")
+    (work_dir / "run.py").write_text(
+        "import os\n"
+        'print("RUN_PY_OK")\n'
+        'for k in ("HF_HOME", "HF_HUB_CACHE", "PIP_CACHE_DIR", "XDG_CACHE_HOME", "TEMP", "TMP"):\n'
+        '    print(f"{k}={os.environ.get(k, \'\')}")\n',
+        encoding="utf-8",
+    )
 
     fake_bin = tmp_path / "fake_bin"
     fake_bin.mkdir()
@@ -145,6 +155,8 @@ def test_start_bat_windows_cmd_lifecycle_and_shim(tmp_path: Path) -> None:
     py_bat.write_bytes(py_bat_content.replace("\n", "\r\n").encode("utf-8"))
 
     env = dict(os.environ)
+    for key in ("HF_HOME", "HF_HUB_CACHE", "PIP_CACHE_DIR", "XDG_CACHE_HOME"):
+        env.pop(key, None)
     env["PATH"] = f"{fake_bin}{os.pathsep}{system32}"
     env["NO_PAUSE"] = "1"
     env["PIP_NO_INDEX"] = "1"
@@ -164,10 +176,16 @@ def test_start_bat_windows_cmd_lifecycle_and_shim(tmp_path: Path) -> None:
     venv_py = work_dir / ".venv" / "Scripts" / "python.exe"
     hash_file = work_dir / ".venv" / ".deps_hash"
 
-    # 1 回目: 初回作成・依存インストール・起動
+    # 1 回目: 初回作成・依存インストール・起動・ポータブルキャッシュ環境変数確認
     r1 = run_start()
     assert r1.returncode == 0, f"stdout:\n{r1.stdout}\nstderr:\n{r1.stderr}"
     assert "RUN_PY_OK" in r1.stdout
+    assert f"HF_HOME={work_dir / '.cache' / 'huggingface'}" in r1.stdout
+    assert f"HF_HUB_CACHE={work_dir / '.cache' / 'huggingface' / 'hub'}" in r1.stdout
+    assert f"PIP_CACHE_DIR={work_dir / '.cache' / 'pip'}" in r1.stdout
+    assert f"XDG_CACHE_HOME={work_dir / '.cache'}" in r1.stdout
+    assert f"TEMP={work_dir / '.cache' / 'tmp'}" in r1.stdout
+    assert f"TMP={work_dir / '.cache' / 'tmp'}" in r1.stdout
     assert venv_py.exists()
     assert hash_file.exists()
     first_hash = hash_file.read_text(encoding="ascii").strip()
@@ -233,6 +251,7 @@ def test_start_bat_windows_missing_requirements_error(tmp_path: Path) -> None:
     assert "requirements.txt was not found" in proc.stdout
     assert "extract all files first" in proc.stdout
     assert not (tmp_path / ".venv").exists()
+    assert not (tmp_path / ".cache").exists()
 
 
 def test_start_bat_windows_no_python_error(tmp_path: Path) -> None:
@@ -274,7 +293,14 @@ def test_start_sh_encoding_lf_and_bash_syntax() -> None:
 
     text = raw.decode("utf-8")
     assert text.startswith("#!/usr/bin/env bash\n")
-    for keyword in ("set -euo pipefail", "import sys, venv, ensurepip", "hashlib.sha256", "exec "):
+    for keyword in (
+        "set -euo pipefail",
+        "import sys, venv, ensurepip",
+        "hashlib.sha256",
+        "HF_HOME",
+        "PIP_CACHE_DIR",
+        "exec ",
+    ):
         assert keyword in text
 
     if os.name != "nt" and shutil.which("bash"):
@@ -352,6 +378,9 @@ if [[ "$1" == "-m" && "$2" == "pip" && "$3" == "install" ]]; then
 fi
 if [[ "$1" == *"/run.py" ]]; then
   echo "run_called"
+  echo "HF_HOME=${{HF_HOME:-}}"
+  echo "PIP_CACHE_DIR=${{PIP_CACHE_DIR:-}}"
+  echo "TMPDIR=${{TMPDIR:-}}"
   exit 0
 fi
 exit 0
@@ -372,7 +401,7 @@ exit 0
     hash_file = tmp_path / ".venv" / ".deps_hash"
     env = {"PATH": str(fake_bin) + os.pathsep + "/usr/bin:/bin"}
 
-    # 1 回目: .venv 作成・pip install 実行・.deps_hash 作成
+    # 1 回目: .venv 作成・pip install 実行・.deps_hash 作成・ポータブルキャッシュ確認
     r1 = subprocess.run(
         ["bash", "start.sh"],
         cwd=tmp_path,
@@ -383,6 +412,9 @@ exit 0
     )
     assert r1.returncode == 0, r1.stderr
     assert "run_called" in r1.stdout
+    assert f"HF_HOME={tmp_path / '.cache' / 'huggingface'}" in r1.stdout
+    assert f"PIP_CACHE_DIR={tmp_path / '.cache' / 'pip'}" in r1.stdout
+    assert f"TMPDIR={tmp_path / '.cache' / 'tmp'}" in r1.stdout
     assert hash_file.exists()
     first_hash = hash_file.read_text(encoding="utf-8")
     assert len(pip_log.read_text(encoding="utf-8").splitlines()) == 1
@@ -610,3 +642,10 @@ def test_ci_workflow_and_dev_requirements() -> None:
         if line.strip() and not line.strip().startswith("#")
     ]
     assert not any(line.startswith("faster-whisper") for line in dev_lines)
+
+    prod_lines = [
+        line.strip().lower()
+        for line in (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert "av>=11.0.0,<19.0.0" in prod_lines

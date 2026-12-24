@@ -30,6 +30,15 @@ VENV_PYTHON="${VENV_DIR}/bin/python"
 REQ_FILE="${SCRIPT_DIR}/requirements.txt"
 HASH_FILE="${VENV_DIR}/.deps_hash"
 
+CACHE_DIR="${SCRIPT_DIR}/.cache"
+mkdir -p "${CACHE_DIR}/huggingface/hub" "${CACHE_DIR}/pip" "${CACHE_DIR}/tmp"
+export HF_HOME="${HF_HOME:-${CACHE_DIR}/huggingface}"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-${CACHE_DIR}/huggingface/hub}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${CACHE_DIR}}"
+export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${CACHE_DIR}/pip}"
+export HF_HUB_DISABLE_SYMLINKS_WARNING="${HF_HUB_DISABLE_SYMLINKS_WARNING:-1}"
+export TMPDIR="${CACHE_DIR}/tmp"
+
 if [ -d "${VENV_DIR}" ]; then
   if [ ! -x "${VENV_PYTHON}" ] || ! "${VENV_PYTHON}" -c "import sys" >/dev/null 2>&1; then
     echo "警告: 既存の .venv が破損しているため作り直します。" >&2

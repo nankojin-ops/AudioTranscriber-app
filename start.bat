@@ -18,6 +18,25 @@ set "REQ_FILE=%SCRIPT_DIR%requirements.txt"
 set "HASH_FILE=%VENV_DIR%\.deps_hash"
 if not exist "%REQ_FILE%" goto ERR_NO_REQ
 
+set "CACHE_DIR=%SCRIPT_DIR%.cache"
+set "HF_CACHE_DIR=%CACHE_DIR%\huggingface"
+set "HF_HUB_CACHE_DIR=%HF_CACHE_DIR%\hub"
+set "PIP_CACHE_LOCAL=%CACHE_DIR%\pip"
+set "TMP_LOCAL=%CACHE_DIR%\tmp"
+if not exist "%CACHE_DIR%" mkdir "%CACHE_DIR%" >nul 2>&1
+if not exist "%HF_CACHE_DIR%" mkdir "%HF_CACHE_DIR%" >nul 2>&1
+if not exist "%HF_HUB_CACHE_DIR%" mkdir "%HF_HUB_CACHE_DIR%" >nul 2>&1
+if not exist "%PIP_CACHE_LOCAL%" mkdir "%PIP_CACHE_LOCAL%" >nul 2>&1
+if not exist "%TMP_LOCAL%" mkdir "%TMP_LOCAL%" >nul 2>&1
+ver >nul
+if not defined HF_HOME set "HF_HOME=%HF_CACHE_DIR%"
+if not defined HF_HUB_CACHE set "HF_HUB_CACHE=%HF_HUB_CACHE_DIR%"
+if not defined XDG_CACHE_HOME set "XDG_CACHE_HOME=%CACHE_DIR%"
+if not defined PIP_CACHE_DIR set "PIP_CACHE_DIR=%PIP_CACHE_LOCAL%"
+if not defined HF_HUB_DISABLE_SYMLINKS_WARNING set "HF_HUB_DISABLE_SYMLINKS_WARNING=1"
+if exist "%TMP_LOCAL%" set "TEMP=%TMP_LOCAL%"
+if exist "%TMP_LOCAL%" set "TMP=%TMP_LOCAL%"
+
 set "PY_EXE="
 call :TRY_PY py -3.12
 if defined PY_EXE goto PYTHON_FOUND

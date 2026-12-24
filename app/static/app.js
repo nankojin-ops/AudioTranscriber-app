@@ -238,7 +238,11 @@
 
     const elapsed = Number.isFinite(job.elapsed_seconds) ? job.elapsed_seconds : 0;
     els.elapsedLabel.textContent = `経過時間: ${elapsed.toFixed(1)} 秒`;
-    els.stageMessage.textContent = stageDescription(job.stage);
+    if (job.status === "failed" && job.error && job.error.message) {
+      els.stageMessage.textContent = job.error.message;
+    } else {
+      els.stageMessage.textContent = stageDescription(job.stage);
+    }
 
     if (job.runtime) {
       let text = `実行環境: ${job.runtime.resolved_device} / ${job.runtime.resolved_compute_type}`;
@@ -364,6 +368,7 @@
       updateStatusUI(job);
 
       if (job.status === "failed" || job.status === "canceled") {
+        clearInfo();
         state.segments = [];
         renderAllSegments();
         if (job.status === "failed" && job.error && job.error.message) {
