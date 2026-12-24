@@ -17,6 +17,7 @@ htmlcov/
 
 # モデルキャッシュ・一時音声ファイル
 .cache/
+.runtime/
 models/
 tmp/
 *.tmp

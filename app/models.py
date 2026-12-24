@@ -164,6 +164,103 @@ class JobRecord:
     cancel_event: threading.Event = field(default_factory=threading.Event)
     worker_thread: threading.Thread | None = None
     temp_deleted: bool = False
+    proofread: ProofreadRecord | None = None
+
+
+class ProofreadStatus(str, Enum):
+    """文章校正ジョブの状態。"""
+
+    IDLE = "idle"
+    QUEUED = "queued"
+    RUNNING = "running"
+    CANCELING = "canceling"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+
+TERMINAL_PROOFREAD_STATUSES: frozenset[ProofreadStatus] = frozenset(
+    {ProofreadStatus.COMPLETED, ProofreadStatus.FAILED, ProofreadStatus.CANCELED}
+)
+
+
+class ProofreadStage(str, Enum):
+    """文章校正の進行ステージ。"""
+
+    QUEUED = "queued"
+    PREPARING_RUNTIME = "preparing_runtime"
+    DOWNLOADING_MODEL = "downloading_model"
+    LOADING_MODEL = "loading_model"
+    PROOFREADING = "proofreading"
+    CANCELING = "canceling"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELED = "canceled"
+
+
+class ProofreadRequest(BaseModel):
+    """文章校正開始 API のリクエストボディ。"""
+
+    llm_model: str = "qwen2.5-1.5b"
+    mode: str = "readable"
+
+
+class ProofreadOptions(BaseModel):
+    """検証済み文章校正オプション。"""
+
+    model_config = ConfigDict(frozen=True)
+
+    llm_model: str
+    mode: str
+
+
+class ProofreadResult(BaseModel):
+    """校正エンジンが返す完了結果。"""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    llm_model: str
+    mode: str
+    total_chunks: int
+
+
+class ProofreadResponse(BaseModel):
+    """文章校正 API の応答スキーマ。"""
+
+    job_id: str
+    status: ProofreadStatus
+    stage: ProofreadStage
+    llm_model: str
+    mode: str
+    completed_chunks: int = 0
+    total_chunks: int = 0
+    text: str = ""
+    elapsed_seconds: float = 0.0
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: ErrorBody | None = None
+
+
+@dataclass(slots=True)
+class ProofreadRecord:
+    """JobRecord 内で保持する文章校正の実行記録。"""
+
+    llm_model: str
+    mode: str
+    created_monotonic: float
+    status: ProofreadStatus = ProofreadStatus.QUEUED
+    stage: ProofreadStage = ProofreadStage.QUEUED
+    completed_chunks: int = 0
+    total_chunks: int = 0
+    text: str = ""
+    started_at: datetime | None = None
+    started_monotonic: float | None = None
+    finished_at: datetime | None = None
+    finished_monotonic: float | None = None
+    error: ErrorBody | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+    worker_thread: threading.Thread | None = None
 
 
 # --- 例外階層 ---
@@ -353,3 +450,49 @@ class TranscriptionError(EngineError):
 
 class TranscriptionCancelledError(Exception):
     """協調キャンセル到達時に送出する内部制御例外。"""
+
+
+class LlmRuntimeError(EngineError):
+    """llama.cpp 実行バイナリの取得・検証・展開・起動失敗時の例外。"""
+
+    def __init__(
+        self,
+        message: str = (
+            "ローカル LLM 実行エンジン（llama.cpp）の準備に失敗しました。"
+            "ネットワーク接続と空きディスク容量を確認してください。"
+        ),
+        *,
+        code: str = "LLM_RUNTIME_ERROR",
+    ) -> None:
+        super().__init__(message, code=code)
+
+
+class LlmModelDownloadError(EngineError):
+    """GGUF モデルのダウンロード失敗時の例外。"""
+
+    def __init__(
+        self,
+        message: str = (
+            "ローカル LLM モデルのダウンロードに失敗しました。"
+            "ネットワーク接続と空きディスク容量を確認してください。"
+        ),
+        *,
+        code: str = "LLM_MODEL_DOWNLOAD_FAILED",
+    ) -> None:
+        super().__init__(message, code=code)
+
+
+class ProofreadError(EngineError):
+    """文章校正処理中の一般失敗時の例外。"""
+
+    def __init__(
+        self,
+        message: str = "文章校正処理中にエラーが発生しました。",
+        *,
+        code: str = "PROOFREAD_FAILED",
+    ) -> None:
+        super().__init__(message, code=code)
+
+
+class ProofreadCancelledError(Exception):
+    """文章校正の協調キャンセル到達時に送出する内部制御例外。"""
