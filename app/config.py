@@ -111,7 +111,7 @@ class LlmModelSpec:
 LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
     "qwen2.5-1.5b": LlmModelSpec(
         model_id="qwen2.5-1.5b",
-        label="Qwen2.5 1.5B（軽量・自宅 8GB PC 推奨・約 1.1 GB）",
+        label="Qwen2.5 1.5B（軽量・メモリ 8GB 推奨・約 1.1 GB）",
         repo_id="Qwen/Qwen2.5-1.5B-Instruct-GGUF",
         files=("qwen2.5-1.5b-instruct-q4_k_m.gguf",),
         primary_file="qwen2.5-1.5b-instruct-q4_k_m.gguf",
@@ -119,7 +119,7 @@ LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
     ),
     "qwen2.5-3b": LlmModelSpec(
         model_id="qwen2.5-3b",
-        label="Qwen2.5 3B（標準・バランス・8GB〜16GB 向け・約 2.1 GB）",
+        label="Qwen2.5 3B（標準・バランス・メモリ 8GB〜16GB 向け・約 2.1 GB）",
         repo_id="Qwen/Qwen2.5-3B-Instruct-GGUF",
         files=("qwen2.5-3b-instruct-q4_k_m.gguf",),
         primary_file="qwen2.5-3b-instruct-q4_k_m.gguf",
@@ -127,7 +127,7 @@ LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
     ),
     "qwen3-4b": LlmModelSpec(
         model_id="qwen3-4b",
-        label="Qwen3 4B（高精度・職場 16GB PC 推奨・約 2.5 GB）",
+        label="Qwen3 4B（高精度・メモリ 16GB 推奨・約 2.5 GB）",
         repo_id="Qwen/Qwen3-4B-GGUF",
         files=("Qwen3-4B-Q4_K_M.gguf",),
         primary_file="Qwen3-4B-Q4_K_M.gguf",
@@ -135,7 +135,7 @@ LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
     ),
     "qwen2.5-7b": LlmModelSpec(
         model_id="qwen2.5-7b",
-        label="Qwen2.5 7B（最高精度・16GB PC 向け・重め・約 4.7 GB）",
+        label="Qwen2.5 7B（最高精度・メモリ 16GB 以上向け・重め・約 4.7 GB）",
         repo_id="Qwen/Qwen2.5-7B-Instruct-GGUF",
         files=(
             "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
