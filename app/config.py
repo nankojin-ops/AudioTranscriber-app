@@ -117,14 +117,6 @@ LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
         primary_file="qwen2.5-1.5b-instruct-q4_k_m.gguf",
         disable_thinking=False,
     ),
-    "qwen2.5-3b": LlmModelSpec(
-        model_id="qwen2.5-3b",
-        label="Qwen2.5 3B（標準・バランス・メモリ 8GB〜16GB 向け・約 2.1 GB）",
-        repo_id="Qwen/Qwen2.5-3B-Instruct-GGUF",
-        files=("qwen2.5-3b-instruct-q4_k_m.gguf",),
-        primary_file="qwen2.5-3b-instruct-q4_k_m.gguf",
-        disable_thinking=False,
-    ),
     "qwen3-4b": LlmModelSpec(
         model_id="qwen3-4b",
         label="Qwen3 4B（高精度・メモリ 16GB 推奨・約 2.5 GB）",
@@ -142,22 +134,6 @@ LLM_MODEL_SPECS: Final[dict[str, LlmModelSpec]] = {
             "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf",
         ),
         primary_file="qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
-        disable_thinking=False,
-    ),
-    "gemma-3-1b": LlmModelSpec(
-        model_id="gemma-3-1b",
-        label="Gemma 3 1B（超軽量・メモリ 8GB 推奨・約 0.8 GB）",
-        repo_id="ggml-org/gemma-3-1b-it-GGUF",
-        files=("gemma-3-1b-it-Q4_K_M.gguf",),
-        primary_file="gemma-3-1b-it-Q4_K_M.gguf",
-        disable_thinking=False,
-    ),
-    "gemma-3-4b": LlmModelSpec(
-        model_id="gemma-3-4b",
-        label="Gemma 3 4B（標準・メモリ 8GB〜16GB 向け・約 2.5 GB）",
-        repo_id="ggml-org/gemma-3-4b-it-GGUF",
-        files=("gemma-3-4b-it-Q4_K_M.gguf",),
-        primary_file="gemma-3-4b-it-Q4_K_M.gguf",
         disable_thinking=False,
     ),
     "gemma-4-e2b": LlmModelSpec(

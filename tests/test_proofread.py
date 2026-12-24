@@ -446,22 +446,23 @@ def test_ensure_gguf_model_single_and_split(tmp_path: Path) -> None:
     downloaded_files = [item[1] for item in calls[1:]]
     assert downloaded_files == list(spec7.files)
 
-    # Gemma 3 / Gemma 4 モデル
+    # Gemma 4 モデル（Apache 2.0）
     before_gemma = len(calls)
-    for mid in ("gemma-3-4b", "gemma-4-e2b"):
+    for mid in ("gemma-4-e2b", "gemma-4-e4b"):
         spec = LLM_MODEL_SPECS[mid]
         pg = ensure_gguf_model(tmp_path, mid, hf_downloader=fake_hf)
         assert pg.name == spec.primary_file
         assert pg.parent == tmp_path / ".cache" / "llm" / mid
     gemma_calls = calls[before_gemma:]
-    assert gemma_calls[0][0] == "ggml-org/gemma-3-4b-it-GGUF"
-    assert gemma_calls[0][1] == "gemma-3-4b-it-Q4_K_M.gguf"
-    assert gemma_calls[1][0] == "unsloth/gemma-4-E2B-it-GGUF"
-    assert gemma_calls[1][1] == "gemma-4-E2B-it-Q4_K_M.gguf"
+    assert gemma_calls[0][0] == "unsloth/gemma-4-E2B-it-GGUF"
+    assert gemma_calls[0][1] == "gemma-4-E2B-it-Q4_K_M.gguf"
+    assert gemma_calls[1][0] == "unsloth/gemma-4-E4B-it-GGUF"
+    assert gemma_calls[1][1] == "gemma-4-E4B-it-Q4_K_M.gguf"
 
-    # 未対応モデル
-    with pytest.raises(LlmModelDownloadError):
-        ensure_gguf_model(tmp_path, "unknown-llm", hf_downloader=fake_hf)
+    # 未対応・除外済みモデル（非商用・独自規約モデルは除外）
+    for excluded_id in ("unknown-llm", "qwen2.5-3b", "gemma-3-1b", "gemma-3-4b"):
+        with pytest.raises(LlmModelDownloadError):
+            ensure_gguf_model(tmp_path, excluded_id, hf_downloader=fake_hf)
 
 
 # --- llm_engine ---
@@ -603,10 +604,14 @@ def test_api_options_includes_proofread_section(tmp_path: Path) -> None:
         body = res.json()
         assert "proofread" in body
         pf = body["proofread"]
-        assert any(m["value"] == "qwen2.5-1.5b" for m in pf["models"])
-        assert any(m["value"] == "qwen3-4b" for m in pf["models"])
-        for gemma_id in ("gemma-3-1b", "gemma-3-4b", "gemma-4-e2b", "gemma-4-e4b"):
-            assert any(m["value"] == gemma_id for m in pf["models"])
+        model_ids = {m["value"] for m in pf["models"]}
+        assert model_ids == {
+            "qwen2.5-1.5b",
+            "qwen3-4b",
+            "qwen2.5-7b",
+            "gemma-4-e2b",
+            "gemma-4-e4b",
+        }
         assert any(m["value"] == "readable" for m in pf["modes"])
         assert pf["defaults"]["llm_model"] == "qwen2.5-1.5b"
         assert pf["defaults"]["mode"] == "readable"
