@@ -36,6 +36,12 @@ logger = logging.getLogger(__name__)
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.IGNORECASE | re.DOTALL)
 _UNCLOSED_THINK_RE = re.compile(r"<think>.*$", flags=re.IGNORECASE | re.DOTALL)
+_GEMMA_THOUGHT_BLOCK_RE = re.compile(
+    r"<\|channel>thought.*?<channel\|>", flags=re.IGNORECASE | re.DOTALL
+)
+_UNCLOSED_GEMMA_THOUGHT_RE = re.compile(
+    r"<\|channel>thought.*$", flags=re.IGNORECASE | re.DOTALL
+)
 _BOUNDARY_TOKENS: tuple[str, ...] = ("。\n", "\n\n", "\n", "。", "！", "？", ". ", "! ", "? ")
 
 _MODE_INSTRUCTIONS: dict[str, str] = {
@@ -129,9 +135,11 @@ def split_text_into_chunks(
 
 
 def strip_thinking_tags(text: str) -> str:
-    """思考モードモデルが出力し得る <think>...</think> ブロックを除去する。"""
+    """思考モードモデルが出力し得る <think> や Gemma 4 思考チャンネルを除去する。"""
     cleaned = _THINK_BLOCK_RE.sub("", text)
     cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    cleaned = _GEMMA_THOUGHT_BLOCK_RE.sub("", cleaned)
+    cleaned = _UNCLOSED_GEMMA_THOUGHT_RE.sub("", cleaned)
     return cleaned.strip()
 
 

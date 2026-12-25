@@ -218,10 +218,13 @@ def test_split_text_into_chunks_cases() -> None:
 
 
 def test_strip_thinking_tags() -> None:
-    """<think> ブロック（改行・大文字小文字・未閉じ）の除去を検証する。"""
+    """<think> および Gemma 4 思考チャンネルの除去を検証する。"""
     assert strip_thinking_tags("<think>推論内容\n続き</think>\n校正結果です。") == "校正結果です。"
     assert strip_thinking_tags("<THINK>abc</THINK>本文") == "本文"
     assert strip_thinking_tags("前文<think>未閉じ推論") == "前文"
+    assert strip_thinking_tags("<|channel>thought\n推論\n<channel|>本文") == "本文"
+    assert strip_thinking_tags("<|channel>thought\n<channel|>本文") == "本文"
+    assert strip_thinking_tags("前文<|channel>thought未閉じ") == "前文"
     assert strip_thinking_tags("  通常テキスト  ") == "通常テキスト"
 
 
@@ -443,9 +446,23 @@ def test_ensure_gguf_model_single_and_split(tmp_path: Path) -> None:
     downloaded_files = [item[1] for item in calls[1:]]
     assert downloaded_files == list(spec7.files)
 
-    # 未対応モデル
-    with pytest.raises(LlmModelDownloadError):
-        ensure_gguf_model(tmp_path, "unknown-llm", hf_downloader=fake_hf)
+    # Gemma 4 モデル（Apache 2.0）
+    before_gemma = len(calls)
+    for mid in ("gemma-4-e2b", "gemma-4-e4b"):
+        spec = LLM_MODEL_SPECS[mid]
+        pg = ensure_gguf_model(tmp_path, mid, hf_downloader=fake_hf)
+        assert pg.name == spec.primary_file
+        assert pg.parent == tmp_path / ".cache" / "llm" / mid
+    gemma_calls = calls[before_gemma:]
+    assert gemma_calls[0][0] == "unsloth/gemma-4-E2B-it-GGUF"
+    assert gemma_calls[0][1] == "gemma-4-E2B-it-Q4_K_M.gguf"
+    assert gemma_calls[1][0] == "unsloth/gemma-4-E4B-it-GGUF"
+    assert gemma_calls[1][1] == "gemma-4-E4B-it-Q4_K_M.gguf"
+
+    # 未対応・除外済みモデル（非商用・独自規約モデルは除外）
+    for excluded_id in ("unknown-llm", "qwen2.5-3b", "gemma-3-1b", "gemma-3-4b"):
+        with pytest.raises(LlmModelDownloadError):
+            ensure_gguf_model(tmp_path, excluded_id, hf_downloader=fake_hf)
 
 
 # --- llm_engine ---
@@ -535,6 +552,46 @@ def test_llama_cpp_engine_terminates_on_error_and_empty_text(tmp_path: Path) -> 
     assert proc.terminated and proc.waited
 
 
+def test_llama_cpp_engine_gemma4_thinking_and_strip(tmp_path: Path) -> None:
+    """Gemma 4 指定時に enable_thinking=False 送信と思考チャンネル除去が行われることを検証する。"""
+    proc = _FakeProcess()
+    payloads: list[dict[str, Any]] = []
+
+    def fake_chat(port: int, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        payloads.append(payload)
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": "<|channel>thought\n内部推論<channel|>Gemma4校正済みテキスト"
+                    }
+                }
+            ]
+        }
+
+    engine = LlamaCppProofreadEngine(
+        config=AppConfig(app_root=tmp_path),
+        runtime_resolver=lambda root, cancel: tmp_path / "llama-server",
+        model_resolver=lambda root, mid, cancel: tmp_path / "gemma4.gguf",
+        server_starter=lambda b, m, p, c: proc,
+        health_waiter=lambda port, pr, cancel: None,
+        chat_requester=fake_chat,
+    )
+    progress = _RecordingProofreadProgress()
+    res = engine.proofread(
+        "テスト本文です。",
+        ProofreadOptions(llm_model="gemma-4-e2b", mode="readable"),
+        threading.Event(),
+        progress,
+    )
+
+    assert len(payloads) == 1
+    assert payloads[0].get("chat_template_kwargs") == {"enable_thinking": False}
+    assert res.text == "Gemma4校正済みテキスト"
+    assert "channel" not in res.text
+    assert proc.terminated and proc.waited
+
+
 # --- API / JobManager 統合テスト ---
 
 
@@ -547,8 +604,14 @@ def test_api_options_includes_proofread_section(tmp_path: Path) -> None:
         body = res.json()
         assert "proofread" in body
         pf = body["proofread"]
-        assert any(m["value"] == "qwen2.5-1.5b" for m in pf["models"])
-        assert any(m["value"] == "qwen3-4b" for m in pf["models"])
+        model_ids = {m["value"] for m in pf["models"]}
+        assert model_ids == {
+            "qwen2.5-1.5b",
+            "qwen3-4b",
+            "qwen2.5-7b",
+            "gemma-4-e2b",
+            "gemma-4-e4b",
+        }
         assert any(m["value"] == "readable" for m in pf["modes"])
         assert pf["defaults"]["llm_model"] == "qwen2.5-1.5b"
         assert pf["defaults"]["mode"] == "readable"

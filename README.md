@@ -92,14 +92,15 @@ chmod +x start.sh
 
 ## 文章校正用ローカル LLM モデルの選び方
 
-PC の搭載メモリに合わせて選択できます。校正開始前には Whisper モデルを自動解放し、文字起こし開始前には `llama-server` を自動停止してメモリを節約します。
+PC の搭載メモリに合わせて選択できます。選択可能なモデルはすべて商用利用可能な **Apache 2.0 License** の公開 GGUF モデルです。校正開始前には Whisper モデルを自動解放し、文字起こし開始前には `llama-server` を自動停止してメモリを節約します。
 
 | モデル ID | 表示名・特徴 | 容量目安 | おすすめ環境 |
 | --- | --- | --- | --- |
 | `qwen2.5-1.5b` | Qwen2.5 1.5B（既定・軽量） | 約 1.1 GB | **メモリ 8GB 推奨** |
-| `qwen2.5-3b` | Qwen2.5 3B（標準・バランス） | 約 2.1 GB | メモリ 8GB〜16GB 向け |
 | `qwen3-4b` | Qwen3 4B（高精度・思考モード自動オフ） | 約 2.5 GB | **メモリ 16GB 推奨** |
 | `qwen2.5-7b` | Qwen2.5 7B（最高精度・重め・2 分割 GGUF） | 約 4.7 GB | メモリ 16GB 以上（処理時間・空き容量に余裕があるとき） |
+| `gemma-4-e2b` | Gemma 4 E2B（最新・高性能・思考モード自動オフ） | 約 3.1 GB | メモリ 8GB〜16GB 向け |
+| `gemma-4-e4b` | Gemma 4 E4B（最新・最高精度・思考モード自動オフ） | 約 5.0 GB | メモリ 16GB 以上（処理時間・空き容量に余裕があるとき） |
 
 校正モードは以下から選べます。
 
@@ -150,6 +151,7 @@ PC の搭載メモリに合わせて選択できます。校正開始前には W
 AudioTranscriber-app/
 ├── .gitattributes                # 改行コード固定（*.bat=crlf, *.sh/*.py=lf）
 ├── .github/workflows/build.yml   # Python CI（Python 3.10 / 3.12）
+├── LICENSE                       # 本アプリのライセンス（MIT License）
 ├── pyproject.toml                # ruff・pytest 設定
 ├── requirements.txt              # 本番依存（fastapi, uvicorn, python-multipart, faster-whisper）
 ├── requirements-dev.txt          # 開発・テスト用軽量依存（faster-whisper 非含有）
@@ -199,10 +201,13 @@ bash -n start.sh
 | `AUDIOTRANSCRIBER_LLAMA_SERVER_BIN` | （未設定） | 既存の `llama-server` 実行ファイルを直接指定する場合に使用 |
 | `AUDIOTRANSCRIBER_NO_BROWSER` | （未設定） | `1` でブラウザ自動オープンを抑止 |
 
-## サードパーティ通知
+## ライセンスとサードパーティ通知
 
-本アプリが利用する **faster-whisper**、**OpenAI Whisper** モデル、および文章校正エンジン **llama.cpp** は **MIT License** の下で提供されています。
+- **本アプリ本体のソースコード**：**MIT License**（リポジトリ直下の [LICENSE](LICENSE) を参照）
+- **主要コンポーネント**：**faster-whisper**、**OpenAI Whisper** モデル、および文章校正エンジン **llama.cpp** は **MIT License** の下で提供されています。
+  - faster-whisper: https://github.com/SYSTRAN/faster-whisper
+  - OpenAI Whisper (MIT License): https://github.com/openai/whisper
+  - llama.cpp (MIT License): https://github.com/ggml-org/llama.cpp
+- **文章校正用ローカル LLM モデル**：選択可能な 5 モデル（`Qwen2.5 1.5B` / `Qwen3 4B` / `Qwen2.5 7B` / `Gemma 4 E2B` / `Gemma 4 E4B`）はすべて **Apache 2.0 License**（https://www.apache.org/licenses/LICENSE-2.0）で公開されています。
 
-- faster-whisper: https://github.com/SYSTRAN/faster-whisper
-- OpenAI Whisper (MIT License): https://github.com/openai/whisper
-- llama.cpp (MIT License): https://github.com/ggml-org/llama.cpp
+※依存パッケージ・実行バイナリ・モデル重みファイルは本リポジトリには同梱しておらず、利用者の環境で各公式配布元から取得されます。バイナリ一式をまとめて再配布する場合は、`PyAV (av)` に同梱される FFmpeg 等のライセンス条件もあわせてご確認ください。
